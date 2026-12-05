@@ -23,14 +23,16 @@ namespace AutoLaneBalance;
 public partial class BalanceSystem : GameSystemBase
 {
     private const int AlgorithmVersion = 5;
-    private EntityQuery allNodes, updatedNodes, updatedEdges;
+    private EntityQuery allNodes;
     private Entity lastTrafficSelection;
     private EntityQuery actionOverlay;
     private readonly ResetRebalanceGate<Entity> resetGate = new();
     private readonly SelectedVanillaGate<Entity> selectedVanillaGate = new();
     internal Entity OverlayRefresh { get; set; }
-    private readonly Queue<Entity> pending = new();
-    private readonly HashSet<Entity> queued = new();
+    private readonly SettledNodeQueue<Entity> pending = new();
+    private readonly Dictionary<Entity, int> retries = new();
+    private string lastReject;
+    internal bool QueueEnabled => loaded && Mod.Settings != null && Mod.Settings.Enabled;
     private bool loaded, wasEnabled;
     private Entity fakePrefab;
     private int applied, skipped;
@@ -61,22 +63,13 @@ public partial class BalanceSystem : GameSystemBase
         actionOverlay = GetEntityQuery(ComponentType.ReadOnly<Traffic.CommonData.ActionOverlayData>(), ComponentType.Exclude<Deleted>());
         allNodes = GetEntityQuery(ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<ConnectedEdge>(),
             ComponentType.ReadOnly<SubLane>(), ComponentType.Exclude<Temp>(), ComponentType.Exclude<Deleted>(), ComponentType.Exclude<Hidden>());
-        updatedNodes = GetEntityQuery(new EntityQueryDesc {
-            All = new[] { ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<ConnectedEdge>() },
-            Any = new[] { ComponentType.ReadOnly<Updated>(), ComponentType.ReadOnly<Created>() },
-            None = new[] { ComponentType.ReadOnly<Temp>(), ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Hidden>() }
-        });
-        updatedEdges = GetEntityQuery(new EntityQueryDesc {
-            All = new[] { ComponentType.ReadOnly<Edge>() },
-            Any = new[] { ComponentType.ReadOnly<Updated>(), ComponentType.ReadOnly<Created>() },
-            None = new[] { ComponentType.ReadOnly<Temp>(), ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Hidden>() }
-        });
+
     }
 
     protected override void OnGameLoadingComplete(Purpose purpose, GameMode mode)
     {
         base.OnGameLoadingComplete(purpose, mode);
-        pending.Clear(); queued.Clear(); fakePrefab = Entity.Null; lastTrafficSelection = Entity.Null;
+        pending.Clear(); retries.Clear(); fakePrefab = Entity.Null; lastTrafficSelection = Entity.Null;
         resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null;
         loaded = mode == GameMode.Game;
         wasEnabled = false; applied = skipped = 0; skipReasons.Clear();
@@ -85,7 +78,7 @@ public partial class BalanceSystem : GameSystemBase
     protected override void OnUpdate()
     {
         bool enabled = loaded && Mod.Settings != null && Mod.Settings.Enabled;
-        if (!enabled) { pending.Clear(); queued.Clear(); resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null; wasEnabled = false; return; }
+        if (!enabled) { pending.Clear(); retries.Clear(); resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null; wasEnabled = false; return; }
         if (fakePrefab == Entity.Null)
         {
             var prefabs = World.GetOrCreateSystemManaged<PrefabSystem>();
@@ -102,11 +95,11 @@ public partial class BalanceSystem : GameSystemBase
         }
         wasEnabled = true;
 
-        // Only process candidates collected in earlier updates; lane geometry has
-        // had an opportunity to settle after a road modification.
+        // Committed road changes are collected AFTER lane generation. Debounce
+        // for two frames; a still-active road tool must not block real nodes.
         int count = Math.Min(8, pending.Count);
         var activeTool = World.GetOrCreateSystemManaged<ToolSystem>().activeTool;
-        bool editing = !(activeTool is DefaultToolSystem);
+        bool editing = !RoadUpdatePolicy.CanProcessCommitted(activeTool is DefaultToolSystem, activeTool is NetToolSystem);
         if (activeTool is Traffic.Tools.LaneConnectorToolSystem trafficTool)
         {
             Entity selected = trafficTool.SelectedNode;
@@ -159,24 +152,30 @@ public partial class BalanceSystem : GameSystemBase
             Dependency.Complete();
             for (int i = 0; i < count; i++)
             {
-                Entity node = pending.Dequeue(); queued.Remove(node);
-                try { if (TryBalance(node)) applied++; else skipped++; }
-                catch (Exception ex) { skipped++; Mod.Log.Error(ex, $"Skipped node {node}: connection generation failed."); }
+                if (!pending.TryTake(UnityEngine.Time.frameCount, out Entity node)) break;
+                lastReject = null;
+                try
+                {
+                    if (TryBalance(node)) { applied++; retries.Remove(node); }
+                    else
+                    {
+                        skipped++;
+                        retries.TryGetValue(node, out int attempts);
+                        if (RoadUpdatePolicy.CanRetry(lastReject, attempts))
+                        {
+                            retries[node] = attempts + 1;
+                            pending.Mark(node, UnityEngine.Time.frameCount, 2 << attempts);
+                            Mod.Log.Info($"Retry committed junction {node}: reason={lastReject}, attempt={attempts + 1}.");
+                        }
+                        else retries.Remove(node);
+                    }
+                }
+                catch (Exception ex) { skipped++; retries.Remove(node); Mod.Log.Error(ex, $"Skipped node {node}: connection generation failed."); }
             }
             if (count > 0 && pending.Count == 0)
                 Mod.Log.Info($"Scan completed. Changed={applied}, skipped={skipped}. Reasons: {string.Join(", ", skipReasons.OrderBy(x => x.Key).Select(x => $"{x.Key}={x.Value}"))}");
         }
-        using var updated = updatedNodes.ToEntityArray(Allocator.Temp);
-        foreach (var node in updated)
-            if (!Protected(node)) Enqueue(node);
-        // Some road changes dirty only the road entity, not its endpoint nodes.
-        using var dirtyEdges = updatedEdges.ToEntityArray(Allocator.Temp);
-        foreach (var edge in dirtyEdges)
-        {
-            var data = EntityManager.GetComponentData<Edge>(edge);
-            if (!Protected(data.m_Start)) Enqueue(data.m_Start);
-            if (!Protected(data.m_End)) Enqueue(data.m_End);
-        }
+
     }
 
     private void AuditSelection(Entity node)
@@ -211,7 +210,20 @@ public partial class BalanceSystem : GameSystemBase
         }
     }
 
-    private void Enqueue(Entity node) { if (queued.Add(node)) pending.Enqueue(node); }
+    private void Enqueue(Entity node) { pending.Mark(node, UnityEngine.Time.frameCount); }
+
+    internal void QueueRoadChange(Entity node)
+    {
+        if (!QueueEnabled || Protected(node)) return;
+        retries.Remove(node);
+        bool added = pending.Mark(node, UnityEngine.Time.frameCount);
+        if (added && EntityManager.HasBuffer<ConnectedEdge>(node))
+        {
+            int arms = EntityManager.GetBuffer<ConnectedEdge>(node, true).Length;
+            if (arms >= 3 && arms <= 4)
+                Mod.Log.Info($"Queued committed junction {node}: arms={arms}, after lane generation; no Traffic selection required.");
+        }
+    }
 
     private int OverrideSourceCount(Entity node) => EntityManager.HasBuffer<ModifiedLaneConnections>(node)
         ? EntityManager.GetBuffer<ModifiedLaneConnections>(node, true).Length : 0;
@@ -262,6 +274,7 @@ public partial class BalanceSystem : GameSystemBase
 
     private bool Reject(string reason, string detail = null)
     {
+        lastReject = reason;
         skipReasons.TryGetValue(reason, out int count);
         skipReasons[reason] = count + 1;
         // Up to four examples per reason per full scan, rather than logging every node.
@@ -409,7 +422,17 @@ public partial class BalanceSystem : GameSystemBase
         // buffer must not erase a bike transition, bus exit or shared tram route.
         foreach (var source in originalPlan.Keys)
             if (!plan.ContainsKey(source)) return Reject("unconnected-incoming-lane", node.ToString());
+        // A just-created arm can exist before its node lanes are available.
+        // Do not accept a partial plan or a false already-balanced verdict.
+        bool ordinaryOnly = endpoints.Values.All(x => x.Kind == LaneKind.General);
+        foreach (var endpoint in endpoints.Values)
+            if (ordinaryOnly && endpoint.Incoming && !plan.ContainsKey(endpoint))
+                return Reject("incomplete-node-lanes", $"{node}, source={endpoint.Edge}, lane={endpoint.Lane}");
         var proposed = ConnectionSet(plan);
+        foreach (var endpoint in endpoints.Values)
+            if (ordinaryOnly && !endpoint.Incoming &&
+                !proposed.Any(p => p.Item3 == endpoint.Edge && p.Item4 == endpoint.Lane))
+                return Reject("incomplete-node-lanes", $"{node}, target={endpoint.Edge}, lane={endpoint.Lane}");
         foreach (var connection in preserved)
             if (!proposed.Any(p => p.Item1 == connection.sourceEntity && p.Item2 == connection.laneIndexMap.x &&
                 p.Item3 == connection.targetEntity && p.Item4 == connection.laneIndexMap.y && (p.Item5 & connection.method) == connection.method))
