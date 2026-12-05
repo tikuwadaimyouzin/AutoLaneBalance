@@ -22,7 +22,7 @@ namespace AutoLaneBalance;
 
 public partial class BalanceSystem : GameSystemBase
 {
-    private const int AlgorithmVersion = 4;
+    private const int AlgorithmVersion = 5;
     private EntityQuery allNodes, updatedNodes, updatedEdges;
     private Entity lastTrafficSelection;
     private readonly Queue<Entity> pending = new();
@@ -41,10 +41,14 @@ public partial class BalanceSystem : GameSystemBase
         internal float2 Direction;
         internal float Order;
         internal bool Incoming;
+        internal LaneKind Kind;
+        internal PathMethod Methods;
     }
     private sealed class Movement
     {
         internal Entity Source, Target;
+        internal LaneKind Kind;
+        internal PathMethod Methods;
     }
 
     protected override void OnCreate()
@@ -218,149 +222,230 @@ public partial class BalanceSystem : GameSystemBase
         return false;
     }
 
+    private Endpoint StoredEndpoint(Entity node, Entity edge, int index, bool incoming,
+        Dictionary<(Entity, int, bool), Endpoint> endpoints)
+    {
+        var key = (edge, index, incoming);
+        if (endpoints.TryGetValue(key, out var value)) return value;
+        var comp = EntityManager.GetComponentData<Composition>(edge);
+        var lanes = EntityManager.GetBuffer<NetCompositionLane>(comp.m_Edge, true);
+        if (index < 0 || index >= lanes.Length) throw new InvalidOperationException("Invalid preserved lane index.");
+        var lane = lanes[index];
+        var position = lane.m_Position;
+        if (EntityManager.GetComponentData<Edge>(edge).m_End != node) position.x = -position.x;
+        value = new Endpoint { Edge = edge, Lane = index, Group = new int2(lane.m_Carriageway, lane.m_Group),
+            LocalPosition = position, Incoming = incoming, Kind = LaneKind.Preserved };
+        endpoints.Add(key, value);
+        return value;
+    }
+
+    private static void AddConnection(Dictionary<Endpoint, List<GeneratedConnection>> plan, Endpoint source, GeneratedConnection connection)
+    {
+        if (!plan.TryGetValue(source, out var list)) plan.Add(source, list = new List<GeneratedConnection>());
+        for (int i = 0; i < list.Count; i++)
+        {
+            var old = list[i];
+            if (old.targetEntity != connection.targetEntity || old.laneIndexMap.y != connection.laneIndexMap.y) continue;
+            // A shared tram/road pair must be one combined record. Traffic keys
+            // connections by endpoints; separate Road and Track entries can lose rails.
+            old.isUnsafe = MixedLanePolicy.MergeUnsafe(old.method, old.isUnsafe, connection.method, connection.isUnsafe);
+            old.method |= connection.method;
+            list[i] = old;
+            return;
+        }
+        list.Add(connection);
+    }
+
+    private static HashSet<(Entity, int, Entity, int, PathMethod, bool)> ConnectionSet(Dictionary<Endpoint, List<GeneratedConnection>> plan)
+    {
+        var result = new HashSet<(Entity, int, Entity, int, PathMethod, bool)>();
+        foreach (var list in plan.Values) foreach (var item in list)
+            result.Add((item.sourceEntity, item.laneIndexMap.x, item.targetEntity, item.laneIndexMap.y, item.method, item.isUnsafe));
+        return result;
+    }
+
     private bool TryBalance(Entity node)
     {
         if (Protected(node)) return Reject("protected-or-unavailable", node.ToString());
         if (!EntityManager.HasBuffer<ConnectedEdge>(node) || !EntityManager.HasBuffer<SubLane>(node)) return Reject("missing-node-buffers", node.ToString());
         var attached = EntityManager.GetBuffer<ConnectedEdge>(node, true);
         if (attached.Length < 3 || attached.Length > 4) return Reject("not-3-or-4-arm", $"{node}, edges={attached.Length}");
-        var sources = new Dictionary<Entity, List<Endpoint>>();
-        var targets = new Dictionary<Entity, List<Endpoint>>();
         var edges = new List<Entity>();
+        var endpoints = new Dictionary<(Entity, int, bool), Endpoint>();
         foreach (var edge in attached)
         {
             if (edges.Contains(edge.m_Edge)) return Reject("duplicate-edge", node.ToString());
             if (!ReadEdge(node, edge.m_Edge, out var ends)) return false;
             edges.Add(edge.m_Edge);
-            var destination = ends[0].Incoming ? sources : targets;
-            destination.Add(edge.m_Edge, ends);
+            foreach (var end in ends) endpoints.Add((end.Edge, end.Lane, end.Incoming), end);
         }
-        if (sources.Count == 0 || targets.Count == 0) return Reject("missing-in-or-out", node.ToString());
 
-        var movements = new Dictionary<(Entity, Entity), Movement>();
-        var original = new HashSet<(Entity, int, Entity, int, bool)>();
-        var nodeLanes = EntityManager.GetBuffer<SubLane>(node, true);
-        foreach (var entry in nodeLanes)
+        var movements = new Dictionary<(LaneKind, Entity, Entity), Movement>();
+        var preserved = new List<GeneratedConnection>();
+        var originalPlan = new Dictionary<Endpoint, List<GeneratedConnection>>();
+        var plan = new Dictionary<Endpoint, List<GeneratedConnection>>();
+        foreach (var entry in EntityManager.GetBuffer<SubLane>(node, true))
         {
             Entity e = entry.m_SubLane;
-            if (EntityManager.HasComponent<MasterLane>(e) || EntityManager.HasComponent<SecondaryLane>(e)) continue;
-            if (EntityManager.HasComponent<TrackLane>(e)) return Reject("node-track", node.ToString());
-            if (!EntityManager.HasComponent<Game.Net.CarLane>(e)) continue;
-            var car = EntityManager.GetComponentData<Game.Net.CarLane>(e);
-            // Vanilla retains forbidden connection geometry. It is not a permitted
-            // movement, and must neither veto other directions nor become enabled.
-            if ((car.m_Flags & CarLaneFlags.Forbidden) != 0) continue;
-            if (!RoadEligibility.SupportsNodeLane(car.m_Flags))
-                return Reject("unsupported-node-lane", $"{node}, flags={car.m_Flags}");
+            if (EntityManager.HasComponent<MasterLane>(e)) continue;
+            PathMethod methods = entry.m_PathMethods & (PathMethod.Road | PathMethod.Bicycle | PathMethod.Track);
+            if (methods == 0) continue;
+            bool unsafeConnection = false;
+            if (EntityManager.HasComponent<Game.Net.CarLane>(e))
+            {
+                var car = EntityManager.GetComponentData<Game.Net.CarLane>(e);
+                if ((car.m_Flags & CarLaneFlags.Forbidden) != 0)
+                {
+                    // Road prohibitions must not erase a permitted tram path.
+                    methods = MixedLanePolicy.PermittedMethods(methods, true);
+                    if (methods == 0) continue;
+                }
+                if ((car.m_Flags & CarLaneFlags.Roundabout) != 0) return Reject("roundabout-node", node.ToString());
+                unsafeConnection = (car.m_Flags & CarLaneFlags.Unsafe) != 0;
+            }
+            if (!EntityManager.HasComponent<Lane>(e)) return Reject("missing-node-lane", e.ToString());
             var lane = EntityManager.GetComponentData<Lane>(e);
-            Entity source = Traffic.Systems.Helpers.NetUtils.FindEdge(attached, lane.m_StartNode);
-            Entity target = Traffic.Systems.Helpers.NetUtils.FindEdge(attached, lane.m_EndNode);
-            if (source == Entity.Null || target == Entity.Null || source == target) return Reject("unmatched-node-lane", $"{node}, lane={e}");
-            if (!sources.ContainsKey(source) || !targets.ContainsKey(target)) return Reject("inconsistent-direction", node.ToString());
-            var key = (source, target);
+            Entity sourceEdge = Traffic.Systems.Helpers.NetUtils.FindEdge(attached, lane.m_StartNode);
+            Entity targetEdge = Traffic.Systems.Helpers.NetUtils.FindEdge(attached, lane.m_EndNode);
+            if (sourceEdge == Entity.Null || targetEdge == Entity.Null) return Reject("unmatched-node-lane", $"{node}, lane={e}");
+            var source = StoredEndpoint(node, sourceEdge, lane.m_StartNode.GetLaneIndex() & 0xff, true, endpoints);
+            var target = StoredEndpoint(node, targetEdge, lane.m_EndNode.GetLaneIndex() & 0xff, false, endpoints);
+            var original = new GeneratedConnection {
+                sourceEntity = sourceEdge, targetEntity = targetEdge, laneIndexMap = new int2(source.Lane, target.Lane),
+                carriagewayAndGroupIndexMap = new int4(source.Group, target.Group), lanePositionMap = new float3x2(source.LocalPosition, target.LocalPosition),
+                method = methods, isUnsafe = unsafeConnection
+            };
+            AddConnection(originalPlan, source, original);
+            if (sourceEdge == targetEdge || !MixedLanePolicy.CanBalance(source.Kind, target.Kind, methods))
+            {
+                AddConnection(plan, source, original);
+                preserved.Add(original);
+                continue;
+            }
+            var key = (source.Kind, sourceEdge, targetEdge);
             if (!movements.TryGetValue(key, out var movement))
-                movements.Add(key, movement = new Movement { Source = source, Target = target });
-            original.Add((source, lane.m_StartNode.GetLaneIndex() & 0xff, target, lane.m_EndNode.GetLaneIndex() & 0xff, (car.m_Flags & CarLaneFlags.Unsafe) != 0));
+                movements.Add(key, movement = new Movement { Source = sourceEdge, Target = targetEdge, Kind = source.Kind });
+            movement.Methods |= methods;
         }
-        if (movements.Count == 0) return Reject("no-permitted-movements", node.ToString());
 
-        var plan = new Dictionary<Endpoint, List<GeneratedConnection>>();
-        var proposed = new HashSet<(Entity, int, Entity, int, bool)>();
-        var orderedMovements = movements.Values.OrderBy(x => x.Source).ThenBy(x => x.Target).ToArray();
-        var specs = new List<MovementSpec>();
-        foreach (var movement in orderedMovements)
+        foreach (LaneKind kind in new[] { LaneKind.General, LaneKind.Bus, LaneKind.Bicycle })
         {
-            var from = sources[movement.Source]; var to = targets[movement.Target];
-            float2 incoming = float2.zero, outgoing = float2.zero;
-            foreach (var lane in from) incoming += lane.Direction;
-            foreach (var lane in to) outgoing += lane.Direction;
-            double angle = JunctionPlan.TurnAngle(incoming.x, incoming.y, outgoing.x, outgoing.y);
-            specs.Add(new MovementSpec(edges.IndexOf(movement.Source), edges.IndexOf(movement.Target), from.Count, to.Count, angle));
+            var sources = endpoints.Values.Where(x => x.Kind == kind && x.Incoming).GroupBy(x => x.Edge)
+                .ToDictionary(g => g.Key, g => g.OrderBy(x => x.Order).ThenBy(x => x.Lane).ToList());
+            var targets = endpoints.Values.Where(x => x.Kind == kind && !x.Incoming).GroupBy(x => x.Edge)
+                .ToDictionary(g => g.Key, g => g.OrderBy(x => x.Order).ThenBy(x => x.Lane).ToList());
+            var ordered = movements.Values.Where(x => x.Kind == kind).OrderBy(x => x.Source).ThenBy(x => x.Target).ToArray();
+            var specs = new List<MovementSpec>();
+            foreach (var movement in ordered)
+            {
+                var from = sources[movement.Source]; var to = targets[movement.Target];
+                float2 incoming = float2.zero, outgoing = float2.zero;
+                foreach (var lane in from) incoming += lane.Direction;
+                foreach (var lane in to) outgoing += lane.Direction;
+                specs.Add(new MovementSpec(edges.IndexOf(movement.Source), edges.IndexOf(movement.Target), from.Count, to.Count,
+                    JunctionPlan.TurnAngle(incoming.x, incoming.y, outgoing.x, outgoing.y)));
+            }
+            foreach (var pair in JunctionPlan.Build(specs))
+            {
+                var movement = ordered[pair.Movement];
+                var a = sources[movement.Source][pair.Source]; var b = targets[movement.Target][pair.Target];
+                PathMethod method = MixedLanePolicy.SharedMethods(movement.Methods, a.Methods, b.Methods);
+                if (!MixedLanePolicy.CanBalance(kind, kind, method)) return Reject("incompatible-mode-gap", $"{node}, kind={kind}");
+                AddConnection(plan, a, new GeneratedConnection {
+                    sourceEntity = a.Edge, targetEntity = b.Edge, laneIndexMap = new int2(a.Lane, b.Lane),
+                    carriagewayAndGroupIndexMap = new int4(a.Group, b.Group), lanePositionMap = new float3x2(a.LocalPosition, b.LocalPosition),
+                    method = method, isUnsafe = pair.Unsafe
+                });
+            }
         }
-        foreach (var pair in JunctionPlan.Build(specs))
-        {
-            var movement = orderedMovements[pair.Movement];
-            var a = sources[movement.Source][pair.Source]; var b = targets[movement.Target][pair.Target];
-            if (!plan.TryGetValue(a, out var list)) plan.Add(a, list = new List<GeneratedConnection>());
-            list.Add(new GeneratedConnection {
-                sourceEntity = a.Edge, targetEntity = b.Edge, laneIndexMap = new int2(a.Lane, b.Lane),
-                carriagewayAndGroupIndexMap = new int4(a.Group, b.Group), lanePositionMap = new float3x2(a.LocalPosition, b.LocalPosition),
-                method = PathMethod.Road, isUnsafe = pair.Unsafe
-            });
-            proposed.Add((a.Edge, a.Lane, b.Edge, b.Lane, pair.Unsafe));
-        }
-        // Every incoming lane must retain a way out. No-op intersections need no
-        // custom data and stay fully vanilla-editable.
-        foreach (var from in sources.Values) foreach (var a in from) if (!plan.ContainsKey(a)) return Reject("unconnected-incoming-lane", node.ToString());
-        if (proposed.SetEquals(original)) return Reject("already-balanced", node.ToString());
+        // Include all preserved source lanes in this test too: overriding a source
+        // buffer must not erase a bike transition, bus exit or shared tram route.
+        foreach (var source in originalPlan.Keys)
+            if (!plan.ContainsKey(source)) return Reject("unconnected-incoming-lane", node.ToString());
+        var proposed = ConnectionSet(plan);
+        foreach (var connection in preserved)
+            if (!proposed.Any(p => p.Item1 == connection.sourceEntity && p.Item2 == connection.laneIndexMap.x &&
+                p.Item3 == connection.targetEntity && p.Item4 == connection.laneIndexMap.y && (p.Item5 & connection.method) == connection.method))
+                return Reject("preserved-connection-missing", node.ToString());
+        if (proposed.SetEquals(ConnectionSet(originalPlan))) return Reject("already-balanced", node.ToString());
         if (Protected(node)) return Reject("protected-before-commit", node.ToString());
         Commit(node, edges, plan);
-        if (applied < 8)
-            Mod.Log.Info($"Balanced {node}: incoming=[{string.Join(",", sources.Values.Select(x => x.Count))}], outgoing=[{string.Join(",", targets.Values.Select(x => x.Count))}], connections={proposed.Count}.");
+        if (applied < 8) Mod.Log.Info($"Balanced {node}: connections={proposed.Count}, generalMovements={movements.Values.Count(x => x.Kind == LaneKind.General)}, busMovements={movements.Values.Count(x => x.Kind == LaneKind.Bus)}, bikeMovements={movements.Values.Count(x => x.Kind == LaneKind.Bicycle)}. Rail and mode transitions preserved.");
         return true;
     }
 
     private bool ReadEdge(Entity node, Entity edge, out List<Endpoint> ends)
     {
         ends = new List<Endpoint>();
-        if (!EntityManager.Exists(edge) || EntityManager.HasComponent<Temp>(edge) || EntityManager.HasComponent<Deleted>(edge)
-            || !EntityManager.HasComponent<Edge>(edge) || !EntityManager.HasComponent<Composition>(edge)
-            || !EntityManager.HasBuffer<SubLane>(edge)) return Reject("missing-edge-data", edge.ToString());
+        if (!EntityManager.Exists(edge) || EntityManager.HasComponent<Temp>(edge) || EntityManager.HasComponent<Deleted>(edge) ||
+            !EntityManager.HasComponent<Edge>(edge) || !EntityManager.HasComponent<Composition>(edge) ||
+            !EntityManager.HasBuffer<SubLane>(edge)) return Reject("missing-edge-data", edge.ToString());
         var data = EntityManager.GetComponentData<Edge>(edge);
         if (data.m_Start != node && data.m_End != node) return Reject("detached-edge", edge.ToString());
         bool isEnd = data.m_End == node;
         var comp = EntityManager.GetComponentData<Composition>(edge);
         if (!EntityManager.HasBuffer<NetCompositionLane>(comp.m_Edge)) return Reject("missing-composition", edge.ToString());
         var flags = EntityManager.GetComponentData<NetCompositionData>(isEnd ? comp.m_EndNode : comp.m_StartNode).m_Flags;
-        if ((flags.m_General & (CompositionFlags.General.Roundabout | CompositionFlags.General.LevelCrossing | CompositionFlags.General.Elevated | CompositionFlags.General.Tunnel)) != 0) return Reject("unsupported-structure", $"{edge}, flags={flags.m_General}");
+        if ((flags.m_General & (CompositionFlags.General.Roundabout | CompositionFlags.General.Elevated | CompositionFlags.General.Tunnel)) != 0)
+            return Reject("unsupported-structure", $"{edge}, flags={flags.m_General}");
         var forbidden = CompositionFlags.Side.ForbidLeftTurn | CompositionFlags.Side.ForbidRightTurn | CompositionFlags.Side.ForbidStraight;
         if (((flags.m_Left | flags.m_Right) & forbidden) != 0) return Reject("turn-restrictions", edge.ToString());
         var composition = EntityManager.GetBuffer<NetCompositionLane>(comp.m_Edge, true);
-        int expectedLanes = 0;
-        var carriageways = new HashSet<int>();
+        int expected = 0;
         foreach (var c in composition)
         {
-            if ((c.m_Flags & LaneFlags.Track) != 0) return Reject("composition-track", edge.ToString());
-            if ((c.m_Flags & LaneFlags.Road) == 0 || (c.m_Flags & LaneFlags.Master) != 0) continue;
-            if ((c.m_Flags & (LaneFlags.Twoway | LaneFlags.PublicOnly | LaneFlags.BicyclesOnly | LaneFlags.FindAnchor | LaneFlags.Underground | LaneFlags.OnWater)) != 0) return Reject("unsupported-composition-lane", $"{edge}, lane={c.m_Index}, flags={c.m_Flags}");
-            // SeparatedCarriageways is also set on ordinary one-way roads.
-            // Count actual motor carriageways instead of rejecting that flag.
-            carriageways.Add(c.m_Carriageway);
-            expectedLanes++;
+            if ((c.m_Flags & LaneFlags.Master) != 0) continue;
+            if ((c.m_Flags & LaneFlags.Track) != 0)
+            {
+                if (!EntityManager.HasComponent<TrackLaneData>(c.m_Lane) ||
+                    (EntityManager.GetComponentData<TrackLaneData>(c.m_Lane).m_TrackTypes & ~TrackTypes.Tram) != 0)
+                    return Reject("non-tram-track", edge.ToString());
+            }
+            if ((c.m_Flags & LaneFlags.Road) == 0) continue;
+            if ((c.m_Flags & (LaneFlags.Underground | LaneFlags.OnWater)) != 0) return Reject("unsupported-composition-lane", edge.ToString());
+            if ((c.m_Flags & (LaneFlags.Twoway | LaneFlags.PublicOnly | LaneFlags.BicyclesOnly | LaneFlags.Track)) == LaneFlags.Twoway)
+                return Reject("two-way-general-lane", edge.ToString());
+            LaneKind kind = MixedLanePolicy.Classify(c.m_Flags);
+            if (kind != LaneKind.Preserved) expected++;
         }
-        if (carriageways.Count != 1) return Reject("multiple-or-no-carriageways", $"{edge}, count={carriageways.Count}");
         var seen = new HashSet<int>();
         foreach (var sub in EntityManager.GetBuffer<SubLane>(edge, true))
         {
             Entity e = sub.m_SubLane;
-            if (EntityManager.HasComponent<MasterLane>(e) || EntityManager.HasComponent<SecondaryLane>(e)
-                || !EntityManager.HasComponent<Game.Net.CarLane>(e) || !EntityManager.HasComponent<EdgeLane>(e)) continue;
-            var car = EntityManager.GetComponentData<Game.Net.CarLane>(e);
-            if (!RoadEligibility.SupportsEdgeLane(car.m_Flags)) return Reject("unsupported-edge-lane", $"{edge}, flags={car.m_Flags}");
+            if (EntityManager.HasComponent<MasterLane>(e) || EntityManager.HasComponent<SecondaryLane>(e) ||
+                !EntityManager.HasComponent<Game.Net.CarLane>(e) || !EntityManager.HasComponent<EdgeLane>(e)) continue;
             float endpoint = isEnd ? 1f : 0f;
             var delta = EntityManager.GetComponentData<EdgeLane>(e).m_EdgeDelta;
             bool incoming = delta.y == endpoint, outgoing = delta.x == endpoint;
             if (incoming == outgoing) continue;
             var lane = EntityManager.GetComponentData<Lane>(e);
             int index = (incoming ? lane.m_EndNode : lane.m_StartNode).GetLaneIndex() & 0xff;
-            if (index >= composition.Length || !seen.Add(index)) return Reject("invalid-lane-index", $"{edge}, lane={index}");
+            if (index >= composition.Length) return Reject("invalid-lane-index", edge.ToString());
             var c = composition[index];
-            if ((c.m_Flags & LaneFlags.Road) == 0) return Reject("non-road-endpoint", $"{edge}, lane={index}");
+            LaneKind kind = MixedLanePolicy.Classify(c.m_Flags);
+            if (kind == LaneKind.Preserved) continue;
+            if (!seen.Add(index)) return Reject("duplicate-lane-index", edge.ToString());
+            if (!EntityManager.HasComponent<CarLaneData>(c.m_Lane)) return Reject("missing-car-lane-prefab", edge.ToString());
+            var roadTypes = EntityManager.GetComponentData<CarLaneData>(c.m_Lane).m_RoadTypes;
+            PathMethod methods = 0;
+            if ((roadTypes & RoadTypes.Car) != 0) methods |= PathMethod.Road;
+            if ((roadTypes & RoadTypes.Bicycle) != 0) methods |= PathMethod.Bicycle;
             var curve = EntityManager.GetComponentData<Curve>(e).m_Bezier;
             float3 position = incoming ? curve.d : curve.a;
             float3 direction = incoming ? curve.d - curve.c : curve.b - curve.a;
-            if (math.lengthsq(direction.xz) < 0.0001f) return Reject("degenerate-lane", $"{edge}, lane={index}");
+            if (math.lengthsq(direction.xz) < 0.0001f) return Reject("degenerate-lane", edge.ToString());
             var center = EntityManager.GetComponentData<Node>(node).m_Position;
             var right = new float2(direction.z, -direction.x);
             var local = c.m_Position; if (!isEnd) local.x = -local.x;
             ends.Add(new Endpoint { Edge = edge, Lane = index, Group = new int2(c.m_Carriageway, c.m_Group),
-                LocalPosition = local, Position = position, Direction = math.normalize(direction.xz), Incoming = incoming, Order = math.dot(position.xz - center.xz, math.normalize(right)) });
+                LocalPosition = local, Position = position, Direction = math.normalize(direction.xz), Incoming = incoming,
+                Order = math.dot(position.xz - center.xz, math.normalize(right)), Kind = kind, Methods = methods });
         }
-        if (ends.Count != expectedLanes || ends.Count < 1 || ends.Count > LanePlan.MaxLanes) return Reject("endpoint-count-mismatch", $"{edge}, found={ends.Count}, expected={expectedLanes}");
-        int incomingCount = ends.Count(x => x.Incoming);
-        if (!RoadEligibility.IsOneWay(incomingCount, ends.Count - incomingCount))
-            return Reject("mixed-edge-directions", $"{edge}, incoming={incomingCount}, outgoing={ends.Count - incomingCount}");
-        ends.Sort((a, b) => a.Order != b.Order ? a.Order.CompareTo(b.Order) : a.Lane.CompareTo(b.Lane));
+        if (ends.Count != expected || ends.Count > LanePlan.MaxLanes) return Reject("endpoint-count-mismatch", $"{edge}, found={ends.Count}, expected={expected}");
+        int incomingGeneral = ends.Count(x => x.Kind == LaneKind.General && x.Incoming);
+        int outgoingGeneral = ends.Count(x => x.Kind == LaneKind.General && !x.Incoming);
+        if (incomingGeneral + outgoingGeneral > 0 && !RoadEligibility.IsOneWay(incomingGeneral, outgoingGeneral))
+            return Reject("mixed-general-directions", edge.ToString());
         return true;
     }
 
