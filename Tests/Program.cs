@@ -69,6 +69,10 @@ void ValidateJunction(MovementSpec[] specs)
     {
         var own = output.Where(p => p.Movement == i).ToArray();
         Check(own.Length > 0, "every permitted movement retained");
+        Check(own.Select(p => p.Target).Distinct().Count() == specs[i].TargetLanes,
+            "EACH movement reaches EVERY lane of its destination road");
+        Check(own.GroupBy(p => p.Target).All(g => g.Count(p => !p.Unsafe) == 1),
+            "each movement has a primary connection into every target lane");
         for (int j = 0; j < own.Length; j++)
         {
             Check(own[j].Source >= 0 && own[j].Source < specs[i].SourceLanes && own[j].Target >= 0 && own[j].Target < specs[i].TargetLanes, "valid junction indices");
@@ -88,9 +92,8 @@ void ValidateJunction(MovementSpec[] specs)
         int lanes = group.First().TargetLanes;
         var own = output.Where(p => specs[p.Movement].Target == group.Key).ToArray();
         Check(own.Select(p => p.Target).Distinct().Count() == lanes, "every output lane reachable");
-        Check(own.GroupBy(p => p.Target).All(g => g.Count(p => !p.Unsafe) == 1), "each target has a primary connection; only merge alternatives unsafe");
-        if (lanes >= group.Count())
-            Check(own.GroupBy(p => p.Target).All(g => g.Select(p => p.Movement).Distinct().Count() == 1), "different streams get separate destination bands");
+        Check(own.GroupBy(p => p.Target).All(g => g.Select(p => p.Movement).Distinct().Count() == group.Count()),
+            "every incoming movement can reach every target lane");
     }
 }
 
@@ -104,12 +107,18 @@ foreach (int b in new[] { 1, 6, 128, 255, 256 }) { ValidateJunction(Cross(a, b, 
 
 var sevenSpecs = Cross(7, 7, 7, 7);
 var seven = JunctionPlan.Build(sevenSpecs);
-Check(seven.Count == 14 && seven.All(p => !p.Unsafe), "seven-lane cross has 14 primary connections, not 28 unsafe connections");
-Check(seven.Where(p => p.Movement == 0).Select(p => p.Source).SequenceEqual(new[] { 3, 4, 5, 6 }), "straight gets four lanes and right-side source band");
-Check(seven.Where(p => p.Movement == 1).Select(p => p.Source).SequenceEqual(new[] { 0, 1, 2 }), "left turn uses left three lanes");
-Check(seven.Where(p => p.Movement == 2).Select(p => p.Source).SequenceEqual(new[] { 4, 5, 6 }), "right turn uses right three lanes");
+Check(seven.Count == 28 && seven.All(p => !p.Unsafe), "seven-lane cross fans out from directional source bands into every destination lane");
+Check(seven.Where(p => p.Movement == 0).Select(p => p.Source).Distinct().SequenceEqual(new[] { 3, 4, 5, 6 }), "straight gets four lanes and right-side source band");
+Check(seven.Where(p => p.Movement == 1).Select(p => p.Source).Distinct().SequenceEqual(new[] { 0, 1, 2 }), "left turn uses left three lanes");
+Check(seven.Where(p => p.Movement == 2).Select(p => p.Source).Distinct().SequenceEqual(new[] { 4, 5, 6 }), "right turn uses right three lanes");
+
+var straightSeven = seven.Where(p => p.Movement == 0).ToArray();
+Check(straightSeven.Select(p => p.Target).Distinct().Count() == 7, "reported missing left three destination lanes now reachable");
+Check(straightSeven.GroupBy(p => p.Source).Count(g => g.Count() == 2) == 3, "four straight lanes fan out using three 1-to-2 splits");
+Console.WriteLine("7-lane straight source->target: " + string.Join(", ", straightSeven.Select(p => $"{p.Source + 1}->{p.Target + 1}")));
+
 var sixSeven = JunctionPlan.Build(Cross(7, 6, 7, 6));
-Check(sixSeven.Count == 13 && sixSeven.All(p => !p.Unsafe), "seven/six symmetric cross uses primary connections");
+Check(sixSeven.Count == 26 && sixSeven.All(p => !p.Unsafe), "seven/six symmetric cross uses primary connections");
 
 // A third direction is ordered between left and right; remainder goes straight.
 foreach (int lanes in new[] { 1, 2, 3, 4, 7, 8, 256 })
@@ -132,3 +141,56 @@ for (int quarter = 0; quarter < 4; quarter++)
     Check(Math.Abs(JunctionPlan.TurnAngle(x, z, z, -x) + Math.PI / 2) < 1e-12, "rotated right classified");
 }
 Console.WriteLine($"PASS {junctionCases} four-road layouts, 7-lane 4/3 split, 7/6 layout, three-way/narrow roads, merges and rotated geometry.");
+
+int stockCases = 0;
+for (int a = 1; a <= 7; a++)
+for (int b = 1; b <= 7; b++)
+for (int c = 1; c <= 7; c++)
+for (int d = 1; d <= 7; d++)
+{
+    // Four-arm junction: two adjacent sources or two opposing sources.
+    ValidateJunction(Cross(a, b, c, d)); stockCases++;
+    ValidateJunction(new[] {
+        new MovementSpec(0, 2, a, c, Math.PI/2), new MovementSpec(0, 3, a, d, -Math.PI/2),
+        new MovementSpec(1, 2, b, c, -Math.PI/2), new MovementSpec(1, 3, b, d, Math.PI/2)
+    }); stockCases++;
+    // Four-arm split: one source feeds left, straight and right destinations.
+    ValidateJunction(new[] {
+        new MovementSpec(0, 1, a, b, Math.PI/2), new MovementSpec(0, 2, a, c, 0),
+        new MovementSpec(0, 3, a, d, -Math.PI/2)
+    }); stockCases++;
+    // Four-arm convergence: all three sources can reach the WHOLE destination.
+    ValidateJunction(new[] {
+        new MovementSpec(0, 3, a, d, Math.PI/2), new MovementSpec(1, 3, b, d, 0),
+        new MovementSpec(2, 3, c, d, -Math.PI/2)
+    }); stockCases++;
+}
+double[] turnAngles = { Math.PI/2, 0, -Math.PI/2 };
+for (int a = 1; a <= 7; a++)
+for (int b = 1; b <= 7; b++)
+for (int c = 1; c <= 7; c++)
+for (int missing = 0; missing < 3; missing++)
+{
+    var angles = turnAngles.Where((angle, i) => i != missing).ToArray();
+    ValidateJunction(new[] {
+        new MovementSpec(0, 1, a, b, angles[0]), new MovementSpec(0, 2, a, c, angles[1])
+    }); stockCases++;
+    ValidateJunction(new[] {
+        new MovementSpec(0, 2, a, c, angles[0]), new MovementSpec(1, 2, b, c, angles[1])
+    }); stockCases++;
+}
+foreach (var widths in new[] { (7,4,7,4), (7,4,4,7), (4,7,4,7), (7,7,4,4), (4,4,7,7) })
+{
+    var specs = Cross(widths.Item1, widths.Item2, widths.Item3, widths.Item4);
+    var connections = JunctionPlan.Build(specs);
+    for (int i = 0; i < specs.Length; i++)
+        Check(connections.Where(p => p.Movement == i).Select(p => p.Target).Distinct().Count() == specs[i].TargetLanes,
+            "7/4: no destination lane unreachable for any movement");
+    // ECS iteration order and road entity ordering must not change lane roles.
+    var reversed = specs.Reverse().ToArray();
+    var expected = connections.Select(p => (specs[p.Movement].Source, specs[p.Movement].Target, p.Source, p.Target, p.Unsafe)).ToHashSet();
+    var actual = JunctionPlan.Build(reversed).Select(p => (reversed[p.Movement].Source, reversed[p.Movement].Target, p.Source, p.Target, p.Unsafe)).ToHashSet();
+    Check(expected.SetEquals(actual), "junction plan independent of movement enumeration order");
+}
+Check(stockCases == 11662, "all stock-width four-arm and T-junction combinations checked");
+Console.WriteLine($"PASS {stockCases} stock 1..7 lane junction layouts: adjacent/opposing 2-in/2-out, 1-in/3-out, 3-in/1-out, all split/merge T orientations; explicit 7/4 regressions.");

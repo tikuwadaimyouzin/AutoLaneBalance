@@ -44,7 +44,6 @@ public static class JunctionPlan
                 throw new ArgumentException("Invalid or duplicate movement.", nameof(movements));
         }
         var sourceBands = new Band[movements.Count];
-        var targetBands = new Band[movements.Count];
         foreach (var group in ids.GroupBy(i => movements[i].Source))
         {
             int lanes = movements[group.First()].SourceLanes;
@@ -55,19 +54,20 @@ public static class JunctionPlan
         {
             int lanes = movements[group.First()].TargetLanes;
             if (group.Any(i => movements[i].TargetLanes != lanes)) throw new ArgumentException("Inconsistent target lane count.");
-            Allocate(group.ToArray(), lanes, movements, targetBands);
         }
 
         var result = new List<LaneAssignment>();
-        var occupiedTargets = new HashSet<(int, int)>();
-        // Main straight connections take precedence over unavoidable merges.
+        // Each movement must reach the WHOLE destination road. Source lanes
+        // keep directional roles; destination lanes are not reserved per stream.
+        // Unsafe only marks an extra merge within the same movement.
         foreach (int i in ids.OrderBy(i => Math.Abs(movements[i].Angle)).ThenBy(i => movements[i].Source).ThenBy(i => movements[i].Target))
         {
-            var a = sourceBands[i]; var b = targetBands[i];
-            foreach (var pair in LanePlan.Build(a.Count, b.Count))
+            var a = sourceBands[i];
+            var occupiedTargets = new HashSet<int>();
+            foreach (var pair in LanePlan.Build(a.Count, movements[i].TargetLanes))
             {
-                int target = b.Start + pair.Target;
-                bool merge = !occupiedTargets.Add((movements[i].Target, target));
+                int target = pair.Target;
+                bool merge = !occupiedTargets.Add(target);
                 result.Add(new LaneAssignment(i, a.Start + pair.Source, target, merge));
             }
         }
