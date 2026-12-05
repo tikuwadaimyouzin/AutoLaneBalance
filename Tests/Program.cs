@@ -226,3 +226,33 @@ for (int d = 1; d <= 7; d++)
     modalLayouts++;
 }
 Console.WriteLine($"PASS {modalLayouts} mode-specific 1..7 lane crossroads; bus/bike isolation, shared-road capabilities, tram/combined tram-road preservation policy, forbidden roads.");
+
+var gate = new ResetRebalanceGate<int>();
+Check(!gate.Observe(1, false, true, true, 0), "selecting custom junction is not a reset");
+Check(!gate.Observe(1, false, false, true, 1), "preview or unrelated disappearance cannot arm reset");
+Check(!gate.Observe(1, true, true, false, 2) && gate.Pending, "committed reset arms while Traffic applies it");
+Check(!gate.Observe(1, false, false, true, 3), "wait one frame for vanilla lane geometry");
+Check(!gate.Observe(1, false, false, true, 3), "multiple updates in same frame cannot rebalance early");
+Check(gate.Observe(1, false, false, true, 4) && !gate.Pending, "completed reset rebalances without tool deselection");
+Check(!gate.Observe(1, false, false, true, 5), "reset applies once");
+
+gate.Observe(1, true, true, false, 10);
+Check(!gate.Observe(1, false, true, true, 11) && !gate.Pending, "failed/cancelled reset retains manual settings");
+gate.Observe(1, true, true, false, 20);
+gate.Observe(1, false, false, true, 21);
+Check(!gate.Observe(1, false, true, true, 22) && !gate.Pending, "fresh manual edit after reset wins");
+gate.Observe(1, true, false, false, 30);
+Check(gate.Observe(1, false, false, true, 31), "reset on already-vanilla junction can rebalance");
+gate.Observe(1, true, true, false, 40);
+Check(!gate.Observe(2, false, false, true, 41) && !gate.Pending, "changing selection cancels old target");
+gate.Observe(2, true, true, false, 50);
+gate.Observe(2, false, false, false, 51);
+Check(!gate.Observe(2, false, false, false, 52), "editing connector blocks live reset rebalance");
+Check(gate.Observe(2, false, false, true, 53), "idle selected tool finishes the pending reset");
+gate.Observe(2, true, false, false, 60);
+gate.Clear();
+Check(!gate.Observe(2, false, false, true, 61), "disabling or leaving tool cancels pending reset");
+// Empty custom buffers count as custom data (Remove all connections): preserved.
+gate.Observe(2, true, true, false, 70);
+Check(!gate.Observe(2, false, true, true, 71), "empty intentional custom buffer never overwritten");
+Console.WriteLine("PASS reset state transitions: selected-tool completion, settled geometry, hover/no-op/cancel, manual edit, selection change, edit delay, disable, empty custom buffers.");
