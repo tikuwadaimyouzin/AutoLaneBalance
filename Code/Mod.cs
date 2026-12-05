@@ -35,8 +35,8 @@ public sealed class Mod : IMod
         GameManager.instance.localizationManager.AddSource("en-US", new Options.Locale(Settings));
         GameManager.instance.localizationManager.AddSource("ja-JP", new Options.Locale(Settings));
         AssetDatabase.global.LoadSettings("AutoLaneBalance", Settings, new Options(this));
-        updateSystem.UpdateBefore<BalanceSystem, Traffic.Systems.TrafficLaneSystem>(SystemUpdatePhase.Modification4);
-        updateSystem.UpdateAfter<RoadChangeCollectorSystem, Game.Net.UpdateCollectSystem>(SystemUpdatePhase.Modification5);
+        updateSystem.UpdateBefore<BalanceSystem, Game.Common.ModificationSystem>(SystemUpdatePhase.MainLoop);
+        updateSystem.UpdateAfter<RoadChangeCollectorSystem, Game.Common.ModificationSystem>(SystemUpdatePhase.MainLoop);
         updateSystem.UpdateBefore<ResetOverlayRefreshSystem, Traffic.Systems.LaneConnections.GenerateConnectorsSystem>(SystemUpdatePhase.Modification5);
         Log.Info($"Loaded AutoLaneBalance {typeof(Mod).Assembly.GetName().Version}. Automatic balancing is enabled by default. Existing Traffic connections are protected.");
     }

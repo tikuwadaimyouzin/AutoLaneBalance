@@ -27,7 +27,9 @@ public partial class RoadChangeCollectorSystem : GameSystemBase
     protected override void OnUpdate()
     {
         var balance = World.GetExistingSystemManaged<BalanceSystem>();
-        if (balance == null || !balance.QueueEnabled || (nodes.IsEmptyIgnoreFilter && edges.IsEmptyIgnoreFilter)) return;
+        if (balance == null || !balance.QueueEnabled) return;
+        balance.VerifyGeneratedLanes();
+        if (nodes.IsEmptyIgnoreFilter && edges.IsEmptyIgnoreFilter) return;
         using var changedNodes = nodes.ToEntityArray(Allocator.Temp);
         foreach (var node in changedNodes) balance.QueueRoadChange(node);
         using var changedEdges = edges.ToEntityArray(Allocator.Temp);

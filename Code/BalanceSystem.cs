@@ -69,7 +69,7 @@ public partial class BalanceSystem : GameSystemBase
     protected override void OnGameLoadingComplete(Purpose purpose, GameMode mode)
     {
         base.OnGameLoadingComplete(purpose, mode);
-        pending.Clear(); retries.Clear(); fakePrefab = Entity.Null; lastTrafficSelection = Entity.Null;
+        pending.Clear(); retries.Clear(); ClearGenerationTracking(); fakePrefab = Entity.Null; lastTrafficSelection = Entity.Null;
         resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null;
         loaded = mode == GameMode.Game;
         wasEnabled = false; applied = skipped = 0; skipReasons.Clear();
@@ -78,7 +78,7 @@ public partial class BalanceSystem : GameSystemBase
     protected override void OnUpdate()
     {
         bool enabled = loaded && Mod.Settings != null && Mod.Settings.Enabled;
-        if (!enabled) { pending.Clear(); retries.Clear(); resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null; wasEnabled = false; return; }
+        if (!enabled) { pending.Clear(); retries.Clear(); ClearGenerationTracking(); resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null; wasEnabled = false; return; }
         if (fakePrefab == Entity.Null)
         {
             var prefabs = World.GetOrCreateSystemManaged<PrefabSystem>();
@@ -97,9 +97,13 @@ public partial class BalanceSystem : GameSystemBase
 
         // Committed road changes are collected AFTER lane generation. Debounce
         // for two frames; a still-active road tool must not block real nodes.
-        int count = Math.Min(8, pending.Count);
         var activeTool = World.GetOrCreateSystemManaged<ToolSystem>().activeTool;
         bool editing = !RoadUpdatePolicy.CanProcessCommitted(activeTool is DefaultToolSystem, activeTool is NetToolSystem);
+        bool refreshAllowed = !editing || (activeTool is Traffic.Tools.LaneConnectorToolSystem laneTool &&
+            laneTool.ToolMode == Traffic.Tools.LaneConnectorToolSystem.Mode.Default &&
+            laneTool.ToolState == Traffic.Tools.LaneConnectorToolSystem.State.SelectingSourceConnector);
+        int refreshes = refreshAllowed ? ApplyGenerationRefreshes() : 0;
+        int count = Math.Min(8 - refreshes, pending.Count);
         if (activeTool is Traffic.Tools.LaneConnectorToolSystem trafficTool)
         {
             Entity selected = trafficTool.SelectedNode;
@@ -120,7 +124,7 @@ public partial class BalanceSystem : GameSystemBase
                         action.entity == selected && action.mode == Traffic.UISystems.ModUISystem.ActionOverlayPreview.ResetToVanilla;
                 }
                 bool hasCustom = HasEffectiveOverrides(selected);
-                bool idle = trafficTool.ToolMode == Traffic.Tools.LaneConnectorToolSystem.Mode.Default &&
+                bool idle = refreshes < 8 && trafficTool.ToolMode == Traffic.Tools.LaneConnectorToolSystem.Mode.Default &&
                     trafficTool.ToolState == Traffic.Tools.LaneConnectorToolSystem.State.SelectingSourceConnector;
                 bool wasPending = resetGate.Pending;
                 bool applyReset = resetGate.Observe(selected, resetAction, hasCustom, idle, UnityEngine.Time.frameCount);
@@ -153,6 +157,13 @@ public partial class BalanceSystem : GameSystemBase
             for (int i = 0; i < count; i++)
             {
                 if (!pending.TryTake(UnityEngine.Time.frameCount, out Entity node)) break;
+                // Tool Apply can commit a new edit earlier in THIS MainLoop.
+                // Wait until the native modification pass has rebuilt that edit.
+                if (!Protected(node) && RoadDirtyThisFrame(node))
+                {
+                    pending.Mark(node, UnityEngine.Time.frameCount);
+                    continue;
+                }
                 lastReject = null;
                 try
                 {
@@ -212,6 +223,15 @@ public partial class BalanceSystem : GameSystemBase
 
     private void Enqueue(Entity node) { pending.Mark(node, UnityEngine.Time.frameCount); }
 
+    private bool RoadDirtyThisFrame(Entity node)
+    {
+        if (EntityManager.HasComponent<Created>(node) || EntityManager.HasComponent<Updated>(node)) return true;
+        if (!EntityManager.HasBuffer<ConnectedEdge>(node)) return false;
+        foreach (var road in EntityManager.GetBuffer<ConnectedEdge>(node, true))
+            if (EntityManager.HasComponent<Created>(road.m_Edge) || EntityManager.HasComponent<Updated>(road.m_Edge)) return true;
+        return false;
+    }
+
     internal void QueueRoadChange(Entity node)
     {
         if (!QueueEnabled || Protected(node)) return;
@@ -245,9 +265,13 @@ public partial class BalanceSystem : GameSystemBase
 
     private bool CanUpgradeAutomatic(Entity node)
     {
-        if (!EntityManager.HasComponent<AutomaticJunction>(node) ||
-            EntityManager.GetComponentData<AutomaticJunction>(node).AlgorithmVersion == AlgorithmVersion ||
-            !EntityManager.HasBuffer<AutomaticSource>(node) || !EntityManager.HasBuffer<ModifiedLaneConnections>(node)) return false;
+        return EntityManager.HasComponent<AutomaticJunction>(node) &&
+            EntityManager.GetComponentData<AutomaticJunction>(node).AlgorithmVersion != AlgorithmVersion && MatchesAutomaticSnapshot(node);
+    }
+
+    private bool MatchesAutomaticSnapshot(Entity node)
+    {
+        if (!EntityManager.HasBuffer<AutomaticSource>(node) || !EntityManager.HasBuffer<ModifiedLaneConnections>(node)) return false;
         var current = EntityManager.GetBuffer<ModifiedLaneConnections>(node, true);
         var saved = EntityManager.GetBuffer<AutomaticSource>(node, true);
         if (saved.Length == 0 || saved.Length != current.Length) return false;
@@ -564,5 +588,6 @@ public partial class BalanceSystem : GameSystemBase
         foreach (var entity in update)
             if (EntityManager.Exists(entity) && !EntityManager.HasComponent<Updated>(entity)) commands.AddComponent<Updated>(entity);
         commands.Playback(EntityManager);
+        TrackGeneration(node);
     }
 }
