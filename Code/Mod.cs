@@ -36,6 +36,7 @@ public sealed class Mod : IMod
         GameManager.instance.localizationManager.AddSource("ja-JP", new Options.Locale(Settings));
         AssetDatabase.global.LoadSettings("AutoLaneBalance", Settings, new Options(this));
         updateSystem.UpdateBefore<BalanceSystem, Traffic.Systems.TrafficLaneSystem>(SystemUpdatePhase.Modification4);
+        updateSystem.UpdateBefore<ResetOverlayRefreshSystem, Traffic.Systems.LaneConnections.GenerateConnectorsSystem>(SystemUpdatePhase.Modification5);
         Log.Info($"Loaded AutoLaneBalance {typeof(Mod).Assembly.GetName().Version}. Automatic balancing is enabled by default. Existing Traffic connections are protected.");
     }
     public void OnDispose() { Settings?.UnregisterInOptionsUI(); Settings = null; Log.Info("Disposed; generated connections remain Traffic data."); }

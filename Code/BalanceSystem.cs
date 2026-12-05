@@ -25,6 +25,9 @@ public partial class BalanceSystem : GameSystemBase
     private const int AlgorithmVersion = 5;
     private EntityQuery allNodes, updatedNodes, updatedEdges;
     private Entity lastTrafficSelection;
+    private EntityQuery actionOverlay;
+    private readonly ResetRebalanceGate<Entity> resetGate = new();
+    internal Entity OverlayRefresh { get; set; }
     private readonly Queue<Entity> pending = new();
     private readonly HashSet<Entity> queued = new();
     private bool loaded, wasEnabled;
@@ -54,6 +57,7 @@ public partial class BalanceSystem : GameSystemBase
     protected override void OnCreate()
     {
         base.OnCreate();
+        actionOverlay = GetEntityQuery(ComponentType.ReadOnly<Traffic.CommonData.ActionOverlayData>(), ComponentType.Exclude<Deleted>());
         allNodes = GetEntityQuery(ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<ConnectedEdge>(),
             ComponentType.ReadOnly<SubLane>(), ComponentType.Exclude<Temp>(), ComponentType.Exclude<Deleted>(), ComponentType.Exclude<Hidden>());
         updatedNodes = GetEntityQuery(new EntityQueryDesc {
@@ -72,6 +76,7 @@ public partial class BalanceSystem : GameSystemBase
     {
         base.OnGameLoadingComplete(purpose, mode);
         pending.Clear(); queued.Clear(); fakePrefab = Entity.Null; lastTrafficSelection = Entity.Null;
+        resetGate.Clear(); OverlayRefresh = Entity.Null;
         loaded = mode == GameMode.Game;
         wasEnabled = false; applied = skipped = 0; skipReasons.Clear();
     }
@@ -79,7 +84,7 @@ public partial class BalanceSystem : GameSystemBase
     protected override void OnUpdate()
     {
         bool enabled = loaded && Mod.Settings != null && Mod.Settings.Enabled;
-        if (!enabled) { pending.Clear(); queued.Clear(); wasEnabled = false; return; }
+        if (!enabled) { pending.Clear(); queued.Clear(); resetGate.Clear(); OverlayRefresh = Entity.Null; wasEnabled = false; return; }
         if (fakePrefab == Entity.Null)
         {
             var prefabs = World.GetOrCreateSystemManaged<PrefabSystem>();
@@ -111,8 +116,39 @@ public partial class BalanceSystem : GameSystemBase
                 Enqueue(selected);
                 Mod.Log.Info($"Queued Traffic selection {selected}; analysis waits until the default tool is active.");
             }
+            if (selected != Entity.Null && EntityManager.Exists(selected))
+            {
+                bool resetAction = false;
+                if (actionOverlay.CalculateEntityCount() == 1)
+                {
+                    var action = actionOverlay.GetSingleton<Traffic.CommonData.ActionOverlayData>();
+                    resetAction = trafficTool.ToolMode == Traffic.Tools.LaneConnectorToolSystem.Mode.ApplyQuickModifications &&
+                        action.entity == selected && action.mode == Traffic.UISystems.ModUISystem.ActionOverlayPreview.ResetToVanilla;
+                }
+                bool hasCustom = EntityManager.HasComponent<ModifiedConnections>(selected) || EntityManager.HasBuffer<ModifiedLaneConnections>(selected);
+                bool idle = trafficTool.ToolMode == Traffic.Tools.LaneConnectorToolSystem.Mode.Default &&
+                    trafficTool.ToolState == Traffic.Tools.LaneConnectorToolSystem.State.SelectingSourceConnector;
+                bool wasPending = resetGate.Pending;
+                bool applyReset = resetGate.Observe(selected, resetAction, hasCustom, idle, UnityEngine.Time.frameCount);
+                if (resetAction && !wasPending) Mod.Log.Info($"Observed Traffic Reset to vanilla for {selected}.");
+                if (applyReset)
+                {
+                    Dependency.Complete();
+                    try
+                    {
+                        if (TryBalance(selected))
+                        {
+                            applied++;
+                            OverlayRefresh = selected;
+                            Mod.Log.Info($"Rebalanced Traffic reset {selected} without leaving the lane connector tool.");
+                        }
+                    }
+                    catch (Exception ex) { Mod.Log.Error(ex, $"Traffic reset rebalance failed for {selected}."); }
+                }
+            }
+            else resetGate.Clear();
         }
-        else lastTrafficSelection = Entity.Null;
+        else { lastTrafficSelection = Entity.Null; resetGate.Clear(); }
         if (!editing)
         {
             Dependency.Complete();
