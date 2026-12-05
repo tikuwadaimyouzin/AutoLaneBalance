@@ -1,0 +1,66 @@
+using System.Collections.Generic;
+using Game;
+using Game.Common;
+using Game.Net;
+using Game.Tools;
+using Unity.Collections;
+using Unity.Entities;
+
+namespace AutoLaneBalance;
+
+// NetTool has decided ApplyMode.Apply, but ToolOutputSystem has not applied it.
+public partial class RoadCommitBeginSystem : GameSystemBase
+{
+    private EntityQuery tempNodes;
+    protected override void OnCreate()
+    {
+        base.OnCreate();
+        tempNodes = GetEntityQuery(ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<Temp>(), ComponentType.Exclude<Deleted>());
+    }
+    protected override void OnUpdate()
+    {
+        var balance = World.GetExistingSystemManaged<BalanceSystem>();
+        if (balance == null) return;
+        var tools = World.GetOrCreateSystemManaged<ToolSystem>();
+        bool apply = balance.QueueEnabled && tools.activeTool is NetToolSystem && tools.applyMode == ApplyMode.Apply;
+        balance.BeginRoadCommit(UnityEngine.Time.frameCount, apply);
+        if (!apply) return;
+        using var entities = tempNodes.ToEntityArray(Allocator.Temp);
+        foreach (var entity in entities)
+        {
+            var temp = EntityManager.GetComponentData<Temp>(entity);
+            if (temp.m_Original != Entity.Null && (temp.m_Flags & (TempFlags.Delete | TempFlags.Cancel)) == 0)
+                balance.AuthorizeAutomaticRoadCommit(temp.m_Original, (temp.m_Flags & TempFlags.Replace) != 0 ? entity : Entity.Null);
+        }
+    }
+}
+
+// ApplyNetSystem writes Applied to real nodes/edges through ToolOutputBarrier.
+// Read AFTER playback, before the normal MainLoop modification pass.
+public partial class RoadCommitCaptureSystem : GameSystemBase
+{
+    private EntityQuery nodes, edges;
+    protected override void OnCreate()
+    {
+        base.OnCreate();
+        var none = new[] { ComponentType.ReadOnly<Temp>(), ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Hidden>() };
+        nodes = GetEntityQuery(new EntityQueryDesc { All = new[] { ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<Applied>() }, None = none });
+        edges = GetEntityQuery(new EntityQueryDesc { All = new[] { ComponentType.ReadOnly<Edge>(), ComponentType.ReadOnly<Applied>() }, None = none });
+    }
+    protected override void OnUpdate()
+    {
+        var balance = World.GetExistingSystemManaged<BalanceSystem>();
+        if (balance == null || !balance.QueueEnabled || !balance.IsRoadCommit(UnityEngine.Time.frameCount)) return;
+        using var appliedNodes = nodes.ToEntityArray(Allocator.Temp);
+        using var appliedEdges = edges.ToEntityArray(Allocator.Temp);
+        var targets = new HashSet<Entity>();
+        foreach (var node in appliedNodes) targets.Add(node);
+        foreach (var entity in appliedEdges)
+        {
+            var edge = EntityManager.GetComponentData<Edge>(entity);
+            targets.Add(edge.m_Start); targets.Add(edge.m_End);
+        }
+        foreach (var node in targets) balance.CaptureCommittedNode(node);
+        Mod.Log.Info($"Captured road Apply after ToolOutputBarrier: nodes={appliedNodes.Length}, edges={appliedEdges.Length}, targets={targets.Count}, frame={UnityEngine.Time.frameCount}.");
+    }
+}

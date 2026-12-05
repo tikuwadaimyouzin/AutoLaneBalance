@@ -35,6 +35,8 @@ public sealed class Mod : IMod
         GameManager.instance.localizationManager.AddSource("en-US", new Options.Locale(Settings));
         GameManager.instance.localizationManager.AddSource("ja-JP", new Options.Locale(Settings));
         AssetDatabase.global.LoadSettings("AutoLaneBalance", Settings, new Options(this));
+        updateSystem.UpdateBefore<RoadCommitBeginSystem, Game.Tools.ToolOutputSystem>(SystemUpdatePhase.ToolUpdate);
+        updateSystem.UpdateAfter<RoadCommitCaptureSystem, Game.Tools.ToolOutputBarrier>(SystemUpdatePhase.ToolUpdate);
         updateSystem.UpdateBefore<BalanceSystem, Game.Common.ModificationSystem>(SystemUpdatePhase.MainLoop);
         updateSystem.UpdateAfter<RoadChangeCollectorSystem, Game.Common.ModificationSystem>(SystemUpdatePhase.MainLoop);
         updateSystem.UpdateBefore<ResetOverlayRefreshSystem, Traffic.Systems.LaneConnections.GenerateConnectorsSystem>(SystemUpdatePhase.Modification5);

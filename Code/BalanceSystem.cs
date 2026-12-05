@@ -69,7 +69,7 @@ public partial class BalanceSystem : GameSystemBase
     protected override void OnGameLoadingComplete(Purpose purpose, GameMode mode)
     {
         base.OnGameLoadingComplete(purpose, mode);
-        pending.Clear(); retries.Clear(); ClearGenerationTracking(); fakePrefab = Entity.Null; lastTrafficSelection = Entity.Null;
+        pending.Clear(); retries.Clear(); ClearGenerationTracking(); roadCommit.Clear(); fakePrefab = Entity.Null; lastTrafficSelection = Entity.Null;
         resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null;
         loaded = mode == GameMode.Game;
         wasEnabled = false; applied = skipped = 0; skipReasons.Clear();
@@ -78,7 +78,7 @@ public partial class BalanceSystem : GameSystemBase
     protected override void OnUpdate()
     {
         bool enabled = loaded && Mod.Settings != null && Mod.Settings.Enabled;
-        if (!enabled) { pending.Clear(); retries.Clear(); ClearGenerationTracking(); resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null; wasEnabled = false; return; }
+        if (!enabled) { pending.Clear(); retries.Clear(); ClearGenerationTracking(); roadCommit.Clear(); resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null; wasEnabled = false; return; }
         if (fakePrefab == Entity.Null)
         {
             var prefabs = World.GetOrCreateSystemManaged<PrefabSystem>();
