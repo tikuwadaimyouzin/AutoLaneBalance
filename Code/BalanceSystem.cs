@@ -22,8 +22,9 @@ namespace AutoLaneBalance;
 
 public partial class BalanceSystem : GameSystemBase
 {
-    private const int AlgorithmVersion = 3;
-    private EntityQuery allNodes, updatedNodes;
+    private const int AlgorithmVersion = 4;
+    private EntityQuery allNodes, updatedNodes, updatedEdges;
+    private Entity lastTrafficSelection;
     private readonly Queue<Entity> pending = new();
     private readonly HashSet<Entity> queued = new();
     private bool loaded, wasEnabled;
@@ -51,14 +52,22 @@ public partial class BalanceSystem : GameSystemBase
         base.OnCreate();
         allNodes = GetEntityQuery(ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<ConnectedEdge>(),
             ComponentType.ReadOnly<SubLane>(), ComponentType.Exclude<Temp>(), ComponentType.Exclude<Deleted>(), ComponentType.Exclude<Hidden>());
-        updatedNodes = GetEntityQuery(ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<ConnectedEdge>(), ComponentType.ReadOnly<Updated>(),
-            ComponentType.Exclude<Temp>(), ComponentType.Exclude<Deleted>(), ComponentType.Exclude<Hidden>());
+        updatedNodes = GetEntityQuery(new EntityQueryDesc {
+            All = new[] { ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<ConnectedEdge>() },
+            Any = new[] { ComponentType.ReadOnly<Updated>(), ComponentType.ReadOnly<Created>() },
+            None = new[] { ComponentType.ReadOnly<Temp>(), ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Hidden>() }
+        });
+        updatedEdges = GetEntityQuery(new EntityQueryDesc {
+            All = new[] { ComponentType.ReadOnly<Edge>() },
+            Any = new[] { ComponentType.ReadOnly<Updated>(), ComponentType.ReadOnly<Created>() },
+            None = new[] { ComponentType.ReadOnly<Temp>(), ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Hidden>() }
+        });
     }
 
     protected override void OnGameLoadingComplete(Purpose purpose, GameMode mode)
     {
         base.OnGameLoadingComplete(purpose, mode);
-        pending.Clear(); queued.Clear(); fakePrefab = Entity.Null;
+        pending.Clear(); queued.Clear(); fakePrefab = Entity.Null; lastTrafficSelection = Entity.Null;
         loaded = mode == GameMode.Game;
         wasEnabled = false; applied = skipped = 0; skipReasons.Clear();
     }
@@ -86,7 +95,20 @@ public partial class BalanceSystem : GameSystemBase
         // Only process candidates collected in earlier updates; lane geometry has
         // had an opportunity to settle after a road modification.
         int count = Math.Min(8, pending.Count);
-        bool editing = !(World.GetOrCreateSystemManaged<ToolSystem>().activeTool is DefaultToolSystem);
+        var activeTool = World.GetOrCreateSystemManaged<ToolSystem>().activeTool;
+        bool editing = !(activeTool is DefaultToolSystem);
+        if (activeTool is Traffic.Tools.LaneConnectorToolSystem trafficTool)
+        {
+            Entity selected = trafficTool.SelectedNode;
+            if (selected != Entity.Null && selected != lastTrafficSelection)
+            {
+                lastTrafficSelection = selected;
+                AuditSelection(selected);
+                Enqueue(selected);
+                Mod.Log.Info($"Queued Traffic selection {selected}; analysis waits until the default tool is active.");
+            }
+        }
+        else lastTrafficSelection = Entity.Null;
         if (!editing)
         {
             Dependency.Complete();
@@ -102,6 +124,46 @@ public partial class BalanceSystem : GameSystemBase
         using var updated = updatedNodes.ToEntityArray(Allocator.Temp);
         foreach (var node in updated)
             if (!Protected(node)) Enqueue(node);
+        // Some road changes dirty only the road entity, not its endpoint nodes.
+        using var dirtyEdges = updatedEdges.ToEntityArray(Allocator.Temp);
+        foreach (var edge in dirtyEdges)
+        {
+            var data = EntityManager.GetComponentData<Edge>(edge);
+            if (!Protected(data.m_Start)) Enqueue(data.m_Start);
+            if (!Protected(data.m_End)) Enqueue(data.m_End);
+        }
+    }
+
+    private void AuditSelection(Entity node)
+    {
+        if (!EntityManager.Exists(node) || !EntityManager.HasBuffer<ConnectedEdge>(node)) return;
+        Dependency.Complete();
+        var roads = EntityManager.GetBuffer<ConnectedEdge>(node, true);
+        Mod.Log.Info($"Selected {node}: edges={roads.Length}, protected={Protected(node)}, auto={EntityManager.HasComponent<AutomaticJunction>(node)}, custom={EntityManager.HasBuffer<ModifiedLaneConnections>(node)}.");
+        foreach (var road in roads)
+        {
+            Entity edge = road.m_Edge;
+            if (!EntityManager.HasComponent<Edge>(edge) || !EntityManager.HasBuffer<SubLane>(edge)) continue;
+            var data = EntityManager.GetComponentData<Edge>(edge);
+            float endpoint = data.m_End == node ? 1f : 0f;
+            int incoming = 0, outgoing = 0;
+            foreach (var sub in EntityManager.GetBuffer<SubLane>(edge, true))
+            {
+                Entity lane = sub.m_SubLane;
+                if (!EntityManager.HasComponent<Game.Net.CarLane>(lane) || !EntityManager.HasComponent<EdgeLane>(lane) ||
+                    EntityManager.HasComponent<MasterLane>(lane) || EntityManager.HasComponent<SecondaryLane>(lane)) continue;
+                var delta = EntityManager.GetComponentData<EdgeLane>(lane).m_EdgeDelta;
+                if (delta.y == endpoint) incoming++;
+                if (delta.x == endpoint) outgoing++;
+            }
+            string prefab = "unknown";
+            if (EntityManager.HasComponent<PrefabRef>(edge))
+            {
+                var reference = EntityManager.GetComponentData<PrefabRef>(edge);
+                if (World.GetOrCreateSystemManaged<PrefabSystem>().TryGetPrefab<PrefabBase>(reference, out var value)) prefab = value.name;
+            }
+            Mod.Log.Info($"Selected road {edge}: prefab={prefab}, isEnd={data.m_End == node}, incoming={incoming}, outgoing={outgoing}.");
+        }
     }
 
     private void Enqueue(Entity node) { if (queued.Add(node)) pending.Enqueue(node); }
