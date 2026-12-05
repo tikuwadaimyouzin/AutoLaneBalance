@@ -13,13 +13,8 @@ internal static class RoadEligibility
     internal static bool SupportsNodeLane(CarLaneFlags flags) =>
         (flags & (CarLaneFlags.Roundabout | CarLaneFlags.LevelCrossing | CarLaneFlags.PublicOnly)) == 0;
 
-    internal static bool IsOneWay(CompositionState state)
-    {
-        // The game sets SeparatedCarriageways whenever each carriageway has a
-        // single direction, including an ordinary one-way road with no median.
-        bool forward = (state & CompositionState.HasForwardRoadLanes) != 0;
-        bool backward = (state & CompositionState.HasBackwardRoadLanes) != 0;
-        return forward != backward &&
-            (state & (CompositionState.HasForwardTrackLanes | CompositionState.HasBackwardTrackLanes)) == 0;
-    }
+    // Composition state is aggregate metadata. The actual endpoint directions
+    // decide whether a road is one-way, independently of its construction order.
+    internal static bool IsOneWay(int incoming, int outgoing) =>
+        incoming >= 0 && outgoing >= 0 && (incoming > 0) != (outgoing > 0);
 }

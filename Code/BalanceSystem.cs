@@ -22,6 +22,7 @@ namespace AutoLaneBalance;
 
 public partial class BalanceSystem : GameSystemBase
 {
+    private const int AlgorithmVersion = 3;
     private EntityQuery allNodes, updatedNodes;
     private readonly Queue<Entity> pending = new();
     private readonly HashSet<Entity> queued = new();
@@ -36,13 +37,13 @@ public partial class BalanceSystem : GameSystemBase
         internal int Lane;
         internal int2 Group;
         internal float3 LocalPosition, Position;
+        internal float2 Direction;
         internal float Order;
         internal bool Incoming;
     }
     private sealed class Movement
     {
         internal Entity Source, Target;
-        internal bool Unsafe;
     }
 
     protected override void OnCreate()
@@ -109,21 +110,49 @@ public partial class BalanceSystem : GameSystemBase
     {
         if (!EntityManager.Exists(node) || EntityManager.HasComponent<Deleted>(node)
             || EntityManager.HasComponent<Temp>(node) || EntityManager.HasComponent<Hidden>(node)) return true;
-        // Even an empty custom buffer is intentional. Do not distinguish our own
-        // saved Traffic data from a user's manual edits: both are protected.
-        if (EntityManager.HasComponent<ModifiedConnections>(node) || EntityManager.HasBuffer<ModifiedLaneConnections>(node)) return true;
+        if ((EntityManager.HasComponent<ModifiedConnections>(node) || EntityManager.HasBuffer<ModifiedLaneConnections>(node)) &&
+            !CanUpgradeAutomatic(node)) return true;
         using var types = EntityManager.GetComponentTypes(node, Allocator.Temp);
         foreach (var type in types)
             if (type.GetManagedType()?.Name == "CustomLaneDirection") return true;
         return false;
     }
 
+    private bool CanUpgradeAutomatic(Entity node)
+    {
+        if (!EntityManager.HasComponent<AutomaticJunction>(node) ||
+            EntityManager.GetComponentData<AutomaticJunction>(node).AlgorithmVersion == AlgorithmVersion ||
+            !EntityManager.HasBuffer<AutomaticSource>(node) || !EntityManager.HasBuffer<ModifiedLaneConnections>(node)) return false;
+        var current = EntityManager.GetBuffer<ModifiedLaneConnections>(node, true);
+        var saved = EntityManager.GetBuffer<AutomaticSource>(node, true);
+        if (saved.Length == 0 || saved.Length != current.Length) return false;
+        var visited = new HashSet<Entity>();
+        foreach (var source in saved)
+        {
+            var a = source.Value;
+            if (!visited.Add(a.modifiedConnections)) return false;
+            bool found = false;
+            foreach (var b in current)
+                if (a.edgeEntity == b.edgeEntity && a.laneIndex == b.laneIndex &&
+                    a.modifiedConnections == b.modifiedConnections && math.all(a.carriagewayAndGroup == b.carriagewayAndGroup) &&
+                    math.all(a.lanePosition == b.lanePosition)) { found = true; break; }
+            if (!found || !EntityManager.HasBuffer<GeneratedConnection>(a.modifiedConnections) ||
+                !EntityManager.HasBuffer<AutomaticConnection>(a.modifiedConnections)) return false;
+            var connections = EntityManager.GetBuffer<GeneratedConnection>(a.modifiedConnections, true);
+            var original = EntityManager.GetBuffer<AutomaticConnection>(a.modifiedConnections, true);
+            if (connections.Length != original.Length) return false;
+            for (int i = 0; i < connections.Length; i++)
+                if (!connections[i].Equals(original[i].Value)) return false;
+        }
+        return true;
+    }
+
     private bool Reject(string reason, string detail = null)
     {
         skipReasons.TryGetValue(reason, out int count);
         skipReasons[reason] = count + 1;
-        // One example per reason per full scan, rather than logging every node.
-        if (count == 0) Mod.Log.Info($"Skip example: {reason}; {detail}");
+        // Up to four examples per reason per full scan, rather than logging every node.
+        if (count < 4) Mod.Log.Info($"Skip example: {reason}; {detail}");
         return false;
     }
 
@@ -147,7 +176,7 @@ public partial class BalanceSystem : GameSystemBase
         if (sources.Count == 0 || targets.Count == 0) return Reject("missing-in-or-out", node.ToString());
 
         var movements = new Dictionary<(Entity, Entity), Movement>();
-        var original = new HashSet<(Entity, int, Entity, int)>();
+        var original = new HashSet<(Entity, int, Entity, int, bool)>();
         var nodeLanes = EntityManager.GetBuffer<SubLane>(node, true);
         foreach (var entry in nodeLanes)
         {
@@ -169,27 +198,34 @@ public partial class BalanceSystem : GameSystemBase
             var key = (source, target);
             if (!movements.TryGetValue(key, out var movement))
                 movements.Add(key, movement = new Movement { Source = source, Target = target });
-            movement.Unsafe |= (car.m_Flags & CarLaneFlags.Unsafe) != 0;
-            original.Add((source, lane.m_StartNode.GetLaneIndex() & 0xff, target, lane.m_EndNode.GetLaneIndex() & 0xff));
+            original.Add((source, lane.m_StartNode.GetLaneIndex() & 0xff, target, lane.m_EndNode.GetLaneIndex() & 0xff, (car.m_Flags & CarLaneFlags.Unsafe) != 0));
         }
         if (movements.Count == 0) return Reject("no-permitted-movements", node.ToString());
 
         var plan = new Dictionary<Endpoint, List<GeneratedConnection>>();
-        var proposed = new HashSet<(Entity, int, Entity, int)>();
-        foreach (var movement in movements.Values)
+        var proposed = new HashSet<(Entity, int, Entity, int, bool)>();
+        var orderedMovements = movements.Values.OrderBy(x => x.Source).ThenBy(x => x.Target).ToArray();
+        var specs = new List<MovementSpec>();
+        foreach (var movement in orderedMovements)
         {
             var from = sources[movement.Source]; var to = targets[movement.Target];
-            foreach (var pair in LanePlan.Build(from.Count, to.Count))
-            {
-                var a = from[pair.Source]; var b = to[pair.Target];
-                if (!plan.TryGetValue(a, out var list)) plan.Add(a, list = new List<GeneratedConnection>());
-                list.Add(new GeneratedConnection {
-                    sourceEntity = a.Edge, targetEntity = b.Edge, laneIndexMap = new int2(a.Lane, b.Lane),
-                    carriagewayAndGroupIndexMap = new int4(a.Group, b.Group), lanePositionMap = new float3x2(a.LocalPosition, b.LocalPosition),
-                    method = PathMethod.Road, isUnsafe = movement.Unsafe
-                });
-                proposed.Add((a.Edge, a.Lane, b.Edge, b.Lane));
-            }
+            float2 incoming = float2.zero, outgoing = float2.zero;
+            foreach (var lane in from) incoming += lane.Direction;
+            foreach (var lane in to) outgoing += lane.Direction;
+            double angle = JunctionPlan.TurnAngle(incoming.x, incoming.y, outgoing.x, outgoing.y);
+            specs.Add(new MovementSpec(edges.IndexOf(movement.Source), edges.IndexOf(movement.Target), from.Count, to.Count, angle));
+        }
+        foreach (var pair in JunctionPlan.Build(specs))
+        {
+            var movement = orderedMovements[pair.Movement];
+            var a = sources[movement.Source][pair.Source]; var b = targets[movement.Target][pair.Target];
+            if (!plan.TryGetValue(a, out var list)) plan.Add(a, list = new List<GeneratedConnection>());
+            list.Add(new GeneratedConnection {
+                sourceEntity = a.Edge, targetEntity = b.Edge, laneIndexMap = new int2(a.Lane, b.Lane),
+                carriagewayAndGroupIndexMap = new int4(a.Group, b.Group), lanePositionMap = new float3x2(a.LocalPosition, b.LocalPosition),
+                method = PathMethod.Road, isUnsafe = pair.Unsafe
+            });
+            proposed.Add((a.Edge, a.Lane, b.Edge, b.Lane, pair.Unsafe));
         }
         // Every incoming lane must retain a way out. No-op intersections need no
         // custom data and stay fully vanilla-editable.
@@ -197,7 +233,7 @@ public partial class BalanceSystem : GameSystemBase
         if (proposed.SetEquals(original)) return Reject("already-balanced", node.ToString());
         if (Protected(node)) return Reject("protected-before-commit", node.ToString());
         Commit(node, edges, plan);
-        if (applied < 4)
+        if (applied < 8)
             Mod.Log.Info($"Balanced {node}: incoming=[{string.Join(",", sources.Values.Select(x => x.Count))}], outgoing=[{string.Join(",", targets.Values.Select(x => x.Count))}], connections={proposed.Count}.");
         return true;
     }
@@ -213,12 +249,10 @@ public partial class BalanceSystem : GameSystemBase
         bool isEnd = data.m_End == node;
         var comp = EntityManager.GetComponentData<Composition>(edge);
         if (!EntityManager.HasBuffer<NetCompositionLane>(comp.m_Edge)) return Reject("missing-composition", edge.ToString());
-        var state = EntityManager.GetComponentData<NetCompositionData>(comp.m_Edge);
         var flags = EntityManager.GetComponentData<NetCompositionData>(isEnd ? comp.m_EndNode : comp.m_StartNode).m_Flags;
         if ((flags.m_General & (CompositionFlags.General.Roundabout | CompositionFlags.General.LevelCrossing | CompositionFlags.General.Elevated | CompositionFlags.General.Tunnel)) != 0) return Reject("unsupported-structure", $"{edge}, flags={flags.m_General}");
         var forbidden = CompositionFlags.Side.ForbidLeftTurn | CompositionFlags.Side.ForbidRightTurn | CompositionFlags.Side.ForbidStraight;
         if (((flags.m_Left | flags.m_Right) & forbidden) != 0) return Reject("turn-restrictions", edge.ToString());
-        if (!RoadEligibility.IsOneWay(state.m_State)) return Reject("not-plain-one-way", $"{edge}, state={state.m_State}");
         var composition = EntityManager.GetBuffer<NetCompositionLane>(comp.m_Edge, true);
         int expectedLanes = 0;
         var carriageways = new HashSet<int>();
@@ -258,11 +292,12 @@ public partial class BalanceSystem : GameSystemBase
             var right = new float2(direction.z, -direction.x);
             var local = c.m_Position; if (!isEnd) local.x = -local.x;
             ends.Add(new Endpoint { Edge = edge, Lane = index, Group = new int2(c.m_Carriageway, c.m_Group),
-                LocalPosition = local, Position = position, Incoming = incoming, Order = math.dot(position.xz - center.xz, math.normalize(right)) });
+                LocalPosition = local, Position = position, Direction = math.normalize(direction.xz), Incoming = incoming, Order = math.dot(position.xz - center.xz, math.normalize(right)) });
         }
         if (ends.Count != expectedLanes || ends.Count < 1 || ends.Count > LanePlan.MaxLanes) return Reject("endpoint-count-mismatch", $"{edge}, found={ends.Count}, expected={expectedLanes}");
-        bool incomingDirection = ends[0].Incoming;
-        foreach (var e in ends) if (e.Incoming != incomingDirection) return Reject("mixed-edge-directions", edge.ToString());
+        int incomingCount = ends.Count(x => x.Incoming);
+        if (!RoadEligibility.IsOneWay(incomingCount, ends.Count - incomingCount))
+            return Reject("mixed-edge-directions", $"{edge}, incoming={incomingCount}, outgoing={ends.Count - incomingCount}");
         ends.Sort((a, b) => a.Order != b.Order ? a.Order.CompareTo(b.Order) : a.Lane.CompareTo(b.Lane));
         return true;
     }
@@ -270,8 +305,18 @@ public partial class BalanceSystem : GameSystemBase
     private void Commit(Entity node, List<Entity> edges, Dictionary<Endpoint, List<GeneratedConnection>> plan)
     {
         using var commands = new EntityCommandBuffer(Allocator.Temp);
+        if (EntityManager.HasBuffer<ModifiedLaneConnections>(node))
+            foreach (var old in EntityManager.GetBuffer<ModifiedLaneConnections>(node, true))
+                if (EntityManager.Exists(old.modifiedConnections) && !EntityManager.HasComponent<Deleted>(old.modifiedConnections))
+                    commands.AddComponent<Deleted>(old.modifiedConnections);
         commands.AddComponent<ModifiedConnections>(node);
-        var modifications = commands.AddBuffer<ModifiedLaneConnections>(node);
+        var modifications = EntityManager.HasBuffer<ModifiedLaneConnections>(node)
+            ? commands.SetBuffer<ModifiedLaneConnections>(node) : commands.AddBuffer<ModifiedLaneConnections>(node);
+        var sourceSnapshots = EntityManager.HasBuffer<AutomaticSource>(node)
+            ? commands.SetBuffer<AutomaticSource>(node) : commands.AddBuffer<AutomaticSource>(node);
+        var marker = new AutomaticJunction { AlgorithmVersion = AlgorithmVersion };
+        if (EntityManager.HasComponent<AutomaticJunction>(node)) commands.SetComponent(node, marker);
+        else commands.AddComponent(node, marker);
         var ordered = new List<Endpoint>(plan.Keys);
         ordered.Sort((a, b) => a.Edge != b.Edge ? a.Edge.CompareTo(b.Edge) : a.Lane.CompareTo(b.Lane));
         foreach (var a in ordered)
@@ -281,9 +326,16 @@ public partial class BalanceSystem : GameSystemBase
             commands.AddComponent(child, new PrefabRef(fakePrefab));
             var connections = commands.AddBuffer<GeneratedConnection>(child);
             plan[a].Sort((x, y) => x.targetEntity != y.targetEntity ? x.targetEntity.CompareTo(y.targetEntity) : x.laneIndexMap.y.CompareTo(y.laneIndexMap.y));
-            foreach (var connection in plan[a]) connections.Add(connection);
-            modifications.Add(new ModifiedLaneConnections { edgeEntity = a.Edge, laneIndex = a.Lane,
-                lanePosition = a.LocalPosition, carriagewayAndGroup = a.Group, modifiedConnections = child });
+            var connectionSnapshots = commands.AddBuffer<AutomaticConnection>(child);
+            foreach (var connection in plan[a])
+            {
+                connections.Add(connection);
+                connectionSnapshots.Add(new AutomaticConnection { Value = connection });
+            }
+            var modification = new ModifiedLaneConnections { edgeEntity = a.Edge, laneIndex = a.Lane,
+                lanePosition = a.LocalPosition, carriagewayAndGroup = a.Group, modifiedConnections = child };
+            modifications.Add(modification);
+            sourceSnapshots.Add(new AutomaticSource { Value = modification });
         }
         var update = new HashSet<Entity> { node };
         foreach (var edge in edges)
