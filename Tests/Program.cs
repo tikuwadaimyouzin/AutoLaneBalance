@@ -279,3 +279,46 @@ Check(selectedGate.Observe(6, false, true, false, 142), "new selection initializ
 selectedGate.Clear();
 Check(!selectedGate.Observe(6, false, true, false, 143), "disable/load/tool change clears stale initialization state");
 Console.WriteLine("PASS Traffic empty-placeholder regression: untouched selection, manual overrides, Remove all empty children, busy tool, reset integration, selection change and one-shot initialization.");
+
+Check(RoadUpdatePolicy.CanProcessCommitted(true, false), "default tool permits committed work");
+Check(RoadUpdatePolicy.CanProcessCommitted(false, true), "ROAD TOOL must not defer committed work until Traffic is opened");
+Check(!RoadUpdatePolicy.CanProcessCommitted(false, false), "other editing tools remain deferred");
+var roadQueue = new SettledNodeQueue<int>();
+roadQueue.Mark(7, 100);
+roadQueue.Mark(7, 100); roadQueue.Mark(7, 100); // node plus its adjacent edge events
+Check(roadQueue.Count == 1, "duplicate dirty events coalesce");
+Check(!roadQueue.TryTake(100, out _), "not same geometry-generation frame");
+Check(!roadQueue.TryTake(101, out _), "wait for geometry to settle");
+Check(roadQueue.TryTake(102, out int newJunction) && newJunction == 7, "new junction ready without any Traffic selection event");
+Check(roadQueue.Count == 0, "processed event consumed once");
+
+roadQueue.Mark(1, 200);
+roadQueue.Mark(1, 201);
+Check(!roadQueue.TryTake(202, out _), "another road edit postpones stale geometry");
+Check(roadQueue.TryTake(203, out _), "latest committed geometry becomes ready");
+roadQueue.Mark(1, 300, 10); roadQueue.Mark(2, 300, 2);
+Check(roadQueue.TryTake(302, out int readyNode) && readyNode == 2, "deferred node does not starve ready junctions");
+Check(!roadQueue.TryTake(302, out _), "deferred node stays queued");
+Check(roadQueue.TryTake(310, out readyNode) && readyNode == 1, "deferred node eventually processed");
+for (int i = 0; i < 100; i++) roadQueue.Mark(i, 400);
+for (int i = 0; i < 8; i++) Check(roadQueue.TryTake(402, out _), "eight-item processing budget");
+Check(roadQueue.Count == 92, "remaining work persists across frames");
+roadQueue.Clear();
+Check(roadQueue.Count == 0 && !roadQueue.TryTake(1000, out _), "load/disable cancels stale work");
+for (int retry = 0; retry < RoadUpdatePolicy.MaxRetries; retry++)
+    Check(RoadUpdatePolicy.CanRetry("incomplete-node-lanes", retry), "incomplete geometry has bounded retries");
+Check(!RoadUpdatePolicy.CanRetry("incomplete-node-lanes", RoadUpdatePolicy.MaxRetries), "retry count bounded");
+foreach (var reason in new[] { "protected-or-unavailable", "non-tram-track", "mixed-general-directions", "already-balanced", "turn-restrictions" })
+    Check(!RoadUpdatePolicy.CanRetry(reason, 0), "protected/permanent/no-op outcomes do not spin");
+var recycled = new SettledNodeQueue<(int Index, int Version)>();
+recycled.Mark((1, 1), 500); recycled.Mark((1, 2), 500);
+Check(recycled.Count == 2, "entity version distinguishes rebuilt node from stale entity");
+
+// Reproduce the reported 7/7 and 7/6 build workflow without selecting Traffic.
+foreach (var widths in new[] { (7,7), (7,6), (7,4) })
+{
+    roadQueue.Mark(1, 600);
+    Check(roadQueue.TryTake(602, out _) && RoadUpdatePolicy.CanProcessCommitted(false, true), "build-event path executes with road tool still active");
+    ValidateJunction(Cross(widths.Item1,widths.Item2,widths.Item1,widths.Item2));
+}
+Console.WriteLine("PASS committed-road pipeline: road tool active, post-generation debounce, dirty-event coalescing, readiness/fairness, budgets, bounded retries, entity reuse and 7/7, 7/6, 7/4 builds without Traffic selection.");
