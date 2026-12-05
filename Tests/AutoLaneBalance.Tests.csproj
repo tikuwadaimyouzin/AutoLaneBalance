@@ -12,6 +12,7 @@
     <Compile Include="../Code/TrafficOverridePolicy.cs" Link="TrafficOverridePolicy.cs" />
     <Compile Include="../Code/SettledNodeQueue.cs" Link="SettledNodeQueue.cs" />
     <Compile Include="../Code/RoadUpdatePolicy.cs" Link="RoadUpdatePolicy.cs" />
+    <Compile Include="../Code/ConnectionCoverage.cs" Link="ConnectionCoverage.cs" />
     <Reference Include="Game"><HintPath>$(GameManagedPath)/Game.dll</HintPath></Reference>
   </ItemGroup>
 </Project>

@@ -322,3 +322,36 @@ foreach (var widths in new[] { (7,7), (7,6), (7,4) })
     ValidateJunction(Cross(widths.Item1,widths.Item2,widths.Item1,widths.Item2));
 }
 Console.WriteLine("PASS committed-road pipeline: road tool active, post-generation debounce, dirty-event coalescing, readiness/fairness, budgets, bounded retries, entity reuse and 7/7, 7/6, 7/4 builds without Traffic selection.");
+
+// Same number of curves does not prove the expected lane graph was generated.
+var verifySpecs = Cross(7,7,7,7);
+var expectedGraph = JunctionPlan.Build(verifySpecs).ToDictionary(
+    p => (verifySpecs[p.Movement].Source, p.Source, verifySpecs[p.Movement].Target, p.Target), p => road);
+var oldDiagonalGraph = new Dictionary<(int,int,int,int), Game.Pathfind.PathMethod>();
+foreach (var m in verifySpecs)
+    for (int lane = 0; lane < 7; lane++) oldDiagonalGraph.Add((m.Source,lane,m.Target,lane), road);
+Check(expectedGraph.Count == oldDiagonalGraph.Count, "reported misleading equal-count graph fixture");
+Check(ConnectionCoverage.CountMissing(expectedGraph, oldDiagonalGraph) > 0, "detect wrong actual connections even with same curve count");
+Check(ConnectionCoverage.CountMissing(expectedGraph, expectedGraph) == 0, "actual generated graph matches expected");
+var partialGraph = new Dictionary<(int,int,int,int), Game.Pathfind.PathMethod>(expectedGraph);
+partialGraph.Remove(partialGraph.Keys.First());
+Check(ConnectionCoverage.CountMissing(expectedGraph, partialGraph) == 1, "single ungenerated connection detected");
+var combinedExpected = new Dictionary<int, Game.Pathfind.PathMethod> { { 1, road | rail }, { 2, road | bike } };
+var roadOnlyActual = new Dictionary<int, Game.Pathfind.PathMethod> { { 1, road }, { 2, road } };
+Check(ConnectionCoverage.CountMissing(combinedExpected, roadOnlyActual) == 2, "road count alone cannot hide missing tram/bike paths");
+var combinedActual = new Dictionary<int, Game.Pathfind.PathMethod>(combinedExpected) { { 3, road } };
+Check(ConnectionCoverage.CountMissing(combinedExpected, combinedActual) == 0, "extra unrelated native paths do not cause regeneration loops");
+
+// A single road event suffices: later main-loop frames advance the queue and
+// verify its graph, without marking another road or selecting Traffic.
+roadQueue.Clear();
+roadQueue.Mark(1, 700);
+int delivered = 0;
+for (int frame = 700; frame <= 705; frame++)
+    if (roadQueue.TryTake(frame, out _))
+    {
+        delivered++;
+        Check(ConnectionCoverage.CountMissing(expectedGraph, expectedGraph) == 0, "single event has complete generated graph");
+    }
+Check(delivered == 1 && roadQueue.Count == 0, "no second road event needed to finish queued work");
+Console.WriteLine("PASS generated-lane coverage: wrong equal-count graph, missing paths/modes, exact generation, unrelated paths and single-event completion.");
