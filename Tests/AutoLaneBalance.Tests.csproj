@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Code/RoadEligibility.cs" Link="RoadEligibility.cs" />
+    <Compile Include="../Code/MixedLanePolicy.cs" Link="MixedLanePolicy.cs" />
     <Reference Include="Game"><HintPath>$(GameManagedPath)/Game.dll</HintPath></Reference>
   </ItemGroup>
 </Project>

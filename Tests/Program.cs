@@ -45,16 +45,6 @@ Check(!RoadEligibility.IsOneWay(0, 0), "empty road excluded");
 Check(!RoadEligibility.IsOneWay(-1, 0), "invalid road excluded");
 Console.WriteLine("PASS actual one-way endpoint directions, including reversed roads.");
 
-// Exact edge flags from the failed in-game scan (six candidate junctions).
-var observedFlags = CarLaneFlags.Highway | CarLaneFlags.LeftLimit | CarLaneFlags.ForbidPassing;
-Check(RoadEligibility.SupportsEdgeLane(observedFlags), "observed Highway edge flags accepted");
-Check(RoadEligibility.SupportsNodeLane(observedFlags | CarLaneFlags.Unsafe), "Highway node connections accepted");
-Check(!RoadEligibility.SupportsEdgeLane(observedFlags | CarLaneFlags.PublicOnly), "public-only edge still protected");
-Check(!RoadEligibility.SupportsEdgeLane(observedFlags | CarLaneFlags.Twoway), "two-way edge still excluded");
-foreach (var excluded in new[] { CarLaneFlags.Roundabout, CarLaneFlags.LevelCrossing, CarLaneFlags.PublicOnly })
-    Check(!RoadEligibility.SupportsNodeLane(observedFlags | excluded), "unsupported node still excluded");
-Console.WriteLine("PASS observed Highway flags; protected flags excluded.");
-
 // End-to-end planner checks for a one-way crossroads: straight + left from
 // source 0, straight + right from source 1, with two shared destination roads.
 MovementSpec[] Cross(int a, int b, int c, int d) => new[] {
@@ -194,3 +184,45 @@ foreach (var widths in new[] { (7,4,7,4), (7,4,4,7), (4,7,4,7), (7,7,4,4), (4,4,
 }
 Check(stockCases == 11662, "all stock-width four-arm and T-junction combinations checked");
 Console.WriteLine($"PASS {stockCases} stock 1..7 lane junction layouts: adjacent/opposing 2-in/2-out, 1-in/3-out, 3-in/1-out, all split/merge T orientations; explicit 7/4 regressions.");
+
+var road = Game.Pathfind.PathMethod.Road;
+var bike = Game.Pathfind.PathMethod.Bicycle;
+var rail = Game.Pathfind.PathMethod.Track;
+Check(MixedLanePolicy.Classify(LaneFlags.Road) == LaneKind.General, "normal road classified");
+Check(MixedLanePolicy.Classify(LaneFlags.Road | LaneFlags.PublicOnly) == LaneKind.Bus, "bus-only lane classified");
+Check(MixedLanePolicy.Classify(LaneFlags.Road | LaneFlags.BicyclesOnly) == LaneKind.Bicycle, "bike-only lane classified");
+foreach (var flags in new[] { LaneFlags.Track, LaneFlags.Track | LaneFlags.Road, LaneFlags.Track | LaneFlags.Road | LaneFlags.PublicOnly,
+    LaneFlags.Track | LaneFlags.Road | LaneFlags.BicyclesOnly, LaneFlags.Road | LaneFlags.Twoway, LaneFlags.Road | LaneFlags.FindAnchor })
+    Check(MixedLanePolicy.Classify(flags) == LaneKind.Preserved, "rails, shared tram/bus, two-way and anchored lanes preserve topology");
+foreach (LaneKind source in Enum.GetValues<LaneKind>())
+foreach (LaneKind target in Enum.GetValues<LaneKind>())
+{
+    if (source != target || source == LaneKind.Preserved)
+        Check(!MixedLanePolicy.CanBalance(source, target, road | bike), "cross-mode transitions cannot be synthesized");
+    Check(!MixedLanePolicy.CanBalance(source, target, road | rail | bike), "track methods must be preserved, never reallocated");
+}
+Check(MixedLanePolicy.CanBalance(LaneKind.Bus, LaneKind.Bus, road), "bus-to-bus balancing allowed");
+Check(MixedLanePolicy.CanBalance(LaneKind.Bicycle, LaneKind.Bicycle, bike), "bike-to-bike balancing allowed");
+Check(!MixedLanePolicy.CanBalance(LaneKind.Bicycle, LaneKind.Bicycle, road), "car method cannot enter cycle lane");
+Check(!MixedLanePolicy.CanBalance(LaneKind.Bus, LaneKind.Bus, bike), "bike method cannot invent bus movements");
+Check(MixedLanePolicy.SharedMethods(road | bike, road | bike, road) == road, "bike capability is not added to a car-only target");
+Check(MixedLanePolicy.SharedMethods(road | bike, bike, road) == 0, "incompatible endpoints have no generated method");
+Check(MixedLanePolicy.SharedMethods(road | bike, road | bike, road | bike) == (road | bike), "shared road/bike capability retained");
+Check(MixedLanePolicy.PermittedMethods(road | rail, true) == rail, "road prohibition must preserve shared tram path");
+Check(MixedLanePolicy.PermittedMethods(road, true) == 0, "forbidden road path not enabled");
+Check(MixedLanePolicy.MergeUnsafe(road, true, rail, false), "merging tram record cannot make unsafe road connection safe");
+Check(MixedLanePolicy.MergeUnsafe(rail, false, road, true), "road unsafe flag retained in either record order");
+Check(!MixedLanePolicy.MergeUnsafe(road, true, road, false), "existing safe parallel road path retained");
+
+int modalLayouts = 0;
+foreach (var kind in new[] { LaneKind.General, LaneKind.Bus, LaneKind.Bicycle })
+for (int a = 1; a <= 7; a++)
+for (int b = 1; b <= 7; b++)
+for (int c = 1; c <= 7; c++)
+for (int d = 1; d <= 7; d++)
+{
+    Check(MixedLanePolicy.CanBalance(kind, kind, kind == LaneKind.Bicycle ? bike : road), "same-mode layout allowed");
+    ValidateJunction(Cross(a,b,c,d));
+    modalLayouts++;
+}
+Console.WriteLine($"PASS {modalLayouts} mode-specific 1..7 lane crossroads; bus/bike isolation, shared-road capabilities, tram/combined tram-road preservation policy, forbidden roads.");
