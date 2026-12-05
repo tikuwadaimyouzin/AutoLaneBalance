@@ -256,3 +256,26 @@ Check(!gate.Observe(2, false, false, true, 61), "disabling or leaving tool cance
 gate.Observe(2, true, true, false, 70);
 Check(!gate.Observe(2, false, true, true, 71), "empty intentional custom buffer never overwritten");
 Console.WriteLine("PASS reset state transitions: selected-tool completion, settled geometry, hover/no-op/cancel, manual edit, selection change, edit delay, disable, empty custom buffers.");
+
+Check(!TrafficOverridePolicy.HasOverrides(0), "Traffic's empty selection placeholder is vanilla");
+Check(TrafficOverridePolicy.HasOverrides(1), "one real source override is protected");
+Check(TrafficOverridePolicy.HasOverrides(7), "Remove all: seven source overrides remain intentional even with empty child buffers");
+var selectedGate = new SelectedVanillaGate<int>();
+Check(!selectedGate.Observe(1, TrafficOverridePolicy.HasOverrides(0), true, false, 100), "selection waits for settled geometry");
+Check(!selectedGate.Observe(1, false, true, false, 100), "same frame cannot initialize");
+Check(selectedGate.Observe(1, false, true, false, 101), "untouched Traffic selection initializes without reset or deselection");
+Check(!selectedGate.Observe(1, false, true, false, 102), "unsupported/no-change junction is not retried every frame");
+Check(!selectedGate.Observe(2, true, true, false, 110), "existing manual override prevents initialization");
+Check(!selectedGate.Observe(2, true, true, false, 111), "empty per-source overrides from Remove all are preserved");
+Check(!selectedGate.Observe(3, false, false, false, 120), "manual connector editing postpones initialization");
+Check(!selectedGate.Observe(3, false, true, false, 121), "idle transition starts settling");
+Check(!selectedGate.Observe(3, true, true, false, 122), "new manual edit wins before initialization");
+Check(!selectedGate.Observe(4, false, true, true, 130), "reset lifecycle has exclusive ownership of rebalance");
+Check(!selectedGate.Observe(4, false, true, false, 131), "after reset settles before initial processing");
+Check(!selectedGate.Observe(4, true, true, false, 132), "reset-generated data cannot be overwritten by initializer");
+selectedGate.Observe(5, false, true, false, 140);
+Check(!selectedGate.Observe(6, false, true, false, 141), "new selection cannot reuse old readiness");
+Check(selectedGate.Observe(6, false, true, false, 142), "new selection initializes on its own settled frame");
+selectedGate.Clear();
+Check(!selectedGate.Observe(6, false, true, false, 143), "disable/load/tool change clears stale initialization state");
+Console.WriteLine("PASS Traffic empty-placeholder regression: untouched selection, manual overrides, Remove all empty children, busy tool, reset integration, selection change and one-shot initialization.");
