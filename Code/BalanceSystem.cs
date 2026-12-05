@@ -159,7 +159,7 @@ public partial class BalanceSystem : GameSystemBase
             // Vanilla retains forbidden connection geometry. It is not a permitted
             // movement, and must neither veto other directions nor become enabled.
             if ((car.m_Flags & CarLaneFlags.Forbidden) != 0) continue;
-            if ((car.m_Flags & (CarLaneFlags.Roundabout | CarLaneFlags.LevelCrossing | CarLaneFlags.Highway | CarLaneFlags.PublicOnly)) != 0)
+            if (!RoadEligibility.SupportsNodeLane(car.m_Flags))
                 return Reject("unsupported-node-lane", $"{node}, flags={car.m_Flags}");
             var lane = EntityManager.GetComponentData<Lane>(e);
             Entity source = Traffic.Systems.Helpers.NetUtils.FindEdge(attached, lane.m_StartNode);
@@ -197,6 +197,8 @@ public partial class BalanceSystem : GameSystemBase
         if (proposed.SetEquals(original)) return Reject("already-balanced", node.ToString());
         if (Protected(node)) return Reject("protected-before-commit", node.ToString());
         Commit(node, edges, plan);
+        if (applied < 4)
+            Mod.Log.Info($"Balanced {node}: incoming=[{string.Join(",", sources.Values.Select(x => x.Count))}], outgoing=[{string.Join(",", targets.Values.Select(x => x.Count))}], connections={proposed.Count}.");
         return true;
     }
 
@@ -238,7 +240,7 @@ public partial class BalanceSystem : GameSystemBase
             if (EntityManager.HasComponent<MasterLane>(e) || EntityManager.HasComponent<SecondaryLane>(e)
                 || !EntityManager.HasComponent<Game.Net.CarLane>(e) || !EntityManager.HasComponent<EdgeLane>(e)) continue;
             var car = EntityManager.GetComponentData<Game.Net.CarLane>(e);
-            if ((car.m_Flags & (CarLaneFlags.Highway | CarLaneFlags.PublicOnly | CarLaneFlags.Twoway)) != 0) return Reject("unsupported-edge-lane", $"{edge}, flags={car.m_Flags}");
+            if (!RoadEligibility.SupportsEdgeLane(car.m_Flags)) return Reject("unsupported-edge-lane", $"{edge}, flags={car.m_Flags}");
             float endpoint = isEnd ? 1f : 0f;
             var delta = EntityManager.GetComponentData<EdgeLane>(e).m_EdgeDelta;
             bool incoming = delta.y == endpoint, outgoing = delta.x == endpoint;

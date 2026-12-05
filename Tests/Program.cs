@@ -1,5 +1,6 @@
 using AutoLaneBalance;
 using Game.Prefabs;
+using Game.Net;
 
 void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 int cases = 0;
@@ -49,3 +50,20 @@ Console.WriteLine("PASS one-way composition regression: separated flag, both dir
 
 foreach (var (n, m) in new[] { (7, 7), (7, 6), (6, 7) })
     Console.WriteLine($"Reported case {n}->{m}: " + string.Join(", ", LanePlan.Build(n, m).Select(p => $"{p.Source + 1}->{p.Target + 1}")));
+
+// Exact edge flags from the failed in-game scan (six candidate junctions).
+var observedFlags = CarLaneFlags.Highway | CarLaneFlags.LeftLimit | CarLaneFlags.ForbidPassing;
+Check(RoadEligibility.SupportsEdgeLane(observedFlags), "observed Highway edge flags accepted");
+Check(RoadEligibility.SupportsNodeLane(observedFlags | CarLaneFlags.Unsafe), "Highway node connections accepted");
+Check(!RoadEligibility.SupportsEdgeLane(observedFlags | CarLaneFlags.PublicOnly), "public-only edge still protected");
+Check(!RoadEligibility.SupportsEdgeLane(observedFlags | CarLaneFlags.Twoway), "two-way edge still excluded");
+foreach (var excluded in new[] { CarLaneFlags.Roundabout, CarLaneFlags.LevelCrossing, CarLaneFlags.PublicOnly })
+    Check(!RoadEligibility.SupportsNodeLane(observedFlags | excluded), "unsupported node still excluded");
+foreach (var highway in new[] { (CarLaneFlags)0, CarLaneFlags.Highway })
+foreach (var direction in new[] { CompositionState.HasForwardRoadLanes, CompositionState.HasBackwardRoadLanes })
+{
+    Check(RoadEligibility.IsOneWay(direction | CompositionState.SeparatedCarriageways) &&
+        RoadEligibility.SupportsEdgeLane(highway | CarLaneFlags.LeftLimit | CarLaneFlags.ForbidPassing) &&
+        RoadEligibility.SupportsNodeLane(highway | CarLaneFlags.Unsafe), "one-way combination passes eligibility");
+}
+Console.WriteLine("PASS observed Highway flags, normal/highway one-way eligibility for both directions; protected flags excluded.");
