@@ -355,3 +355,35 @@ for (int frame = 700; frame <= 705; frame++)
     }
 Check(delivered == 1 && roadQueue.Count == 0, "no second road event needed to finish queued work");
 Console.WriteLine("PASS generated-lane coverage: wrong equal-count graph, missing paths/modes, exact generation, unrelated paths and single-event completion.");
+
+var commits = new RoadCommitGate<int>();
+commits.Begin(1000, false); // preview, not Apply
+commits.AuthorizeAutomatic(1, true);
+Check(!commits.IsCommit(1000) && !commits.ConsumeAutomatic(1,1000,true), "preview cannot trigger road-commit retirement");
+commits.Begin(1001, true);
+commits.AuthorizeAutomatic(1, true);
+commits.AuthorizeAutomatic(2, false); // manually edited automatic data
+Check(commits.IsCommit(1001), "actual road Apply transaction captured");
+Check(!commits.ConsumeAutomatic(1,1001,false), "unsuccessful apply cannot retire data");
+Check(commits.ConsumeAutomatic(1,1001,true), "unchanged automatic T preset may regenerate after committed fourth arm");
+Check(!commits.ConsumeAutomatic(1,1001,true), "node plus incident-edge events retire once only");
+Check(!commits.ConsumeAutomatic(2,1001,true), "manual snapshot mismatch is protected");
+Check(!commits.ConsumeAutomatic(3,1001,true), "unrelated manual node is protected");
+commits.AuthorizeAutomatic(4,true);
+Check(!commits.ConsumeAutomatic(4,1002,true), "authorization cannot leak into next frame");
+commits.Begin(1002,true);
+Check(!commits.ConsumeAutomatic(4,1002,true), "new transaction clears previous nodes");
+commits.AuthorizeAutomatic(5,true);
+commits.Clear();
+Check(!commits.ConsumeAutomatic(5,1002,true), "disable/load clears pending authorizations");
+
+// Applied event for a brand-new vanilla junction does not require ownership:
+// capture its node/edge endpoints and schedule it without another road action.
+commits.Begin(1100,true);
+roadQueue.Clear();
+Check(commits.IsCommit(1100) && !commits.ConsumeAutomatic(7,1100,true), "new node has no old automatic data to retire");
+roadQueue.Mark(7,1100); roadQueue.Mark(7,1100);
+Check(roadQueue.Count == 1 && roadQueue.TryTake(1102,out int appliedNode) && appliedNode == 7, "one native Applied event directly schedules junction");
+ValidateJunction(Cross(7,7,7,7));
+ValidateJunction(Cross(7,6,7,6));
+Console.WriteLine("PASS direct road Apply trigger: preview exclusion, committed endpoints, one-shot authorization, T-to-cross rebuild, manual/unknown settings, frame boundaries and no second edit.");
