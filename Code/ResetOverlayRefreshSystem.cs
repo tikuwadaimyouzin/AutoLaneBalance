@@ -54,6 +54,6 @@ public partial class ResetOverlayRefreshSystem : GameSystemBase
         foreach (var entity in obsolete)
             if (EntityManager.Exists(entity) && EntityManager.HasBuffer<Traffic.Components.LaneConnections.Connection>(entity))
                 EntityManager.DestroyEntity(entity);
-        Mod.Log.Info($"Refreshed Traffic reset overlay for {node}: helpers={refreshed}. Selection retained.");
+        Mod.Log.Info($"Refreshed Traffic overlay for {node}: helpers={refreshed}. Selection retained.");
     }
 }

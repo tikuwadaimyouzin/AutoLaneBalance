@@ -27,6 +27,7 @@ public partial class BalanceSystem : GameSystemBase
     private Entity lastTrafficSelection;
     private EntityQuery actionOverlay;
     private readonly ResetRebalanceGate<Entity> resetGate = new();
+    private readonly SelectedVanillaGate<Entity> selectedVanillaGate = new();
     internal Entity OverlayRefresh { get; set; }
     private readonly Queue<Entity> pending = new();
     private readonly HashSet<Entity> queued = new();
@@ -76,7 +77,7 @@ public partial class BalanceSystem : GameSystemBase
     {
         base.OnGameLoadingComplete(purpose, mode);
         pending.Clear(); queued.Clear(); fakePrefab = Entity.Null; lastTrafficSelection = Entity.Null;
-        resetGate.Clear(); OverlayRefresh = Entity.Null;
+        resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null;
         loaded = mode == GameMode.Game;
         wasEnabled = false; applied = skipped = 0; skipReasons.Clear();
     }
@@ -84,7 +85,7 @@ public partial class BalanceSystem : GameSystemBase
     protected override void OnUpdate()
     {
         bool enabled = loaded && Mod.Settings != null && Mod.Settings.Enabled;
-        if (!enabled) { pending.Clear(); queued.Clear(); resetGate.Clear(); OverlayRefresh = Entity.Null; wasEnabled = false; return; }
+        if (!enabled) { pending.Clear(); queued.Clear(); resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null; wasEnabled = false; return; }
         if (fakePrefab == Entity.Null)
         {
             var prefabs = World.GetOrCreateSystemManaged<PrefabSystem>();
@@ -125,13 +126,15 @@ public partial class BalanceSystem : GameSystemBase
                     resetAction = trafficTool.ToolMode == Traffic.Tools.LaneConnectorToolSystem.Mode.ApplyQuickModifications &&
                         action.entity == selected && action.mode == Traffic.UISystems.ModUISystem.ActionOverlayPreview.ResetToVanilla;
                 }
-                bool hasCustom = EntityManager.HasComponent<ModifiedConnections>(selected) || EntityManager.HasBuffer<ModifiedLaneConnections>(selected);
+                bool hasCustom = HasEffectiveOverrides(selected);
                 bool idle = trafficTool.ToolMode == Traffic.Tools.LaneConnectorToolSystem.Mode.Default &&
                     trafficTool.ToolState == Traffic.Tools.LaneConnectorToolSystem.State.SelectingSourceConnector;
                 bool wasPending = resetGate.Pending;
                 bool applyReset = resetGate.Observe(selected, resetAction, hasCustom, idle, UnityEngine.Time.frameCount);
                 if (resetAction && !wasPending) Mod.Log.Info($"Observed Traffic Reset to vanilla for {selected}.");
-                if (applyReset)
+                bool initializeVanilla = selectedVanillaGate.Observe(selected, hasCustom, idle,
+                    resetGate.Pending || applyReset, UnityEngine.Time.frameCount);
+                if (applyReset || initializeVanilla)
                 {
                     Dependency.Complete();
                     try
@@ -140,15 +143,17 @@ public partial class BalanceSystem : GameSystemBase
                         {
                             applied++;
                             OverlayRefresh = selected;
-                            Mod.Log.Info($"Rebalanced Traffic reset {selected} without leaving the lane connector tool.");
+                            Mod.Log.Info(applyReset
+                                ? $"Rebalanced Traffic reset {selected} without leaving the lane connector tool."
+                                : $"Initialized selected vanilla junction {selected}; empty Traffic placeholder is not a manual edit.");
                         }
                     }
-                    catch (Exception ex) { Mod.Log.Error(ex, $"Traffic reset rebalance failed for {selected}."); }
+                    catch (Exception ex) { Mod.Log.Error(ex, $"Selected Traffic junction update failed for {selected}."); }
                 }
             }
-            else resetGate.Clear();
+            else { resetGate.Clear(); selectedVanillaGate.Clear(); }
         }
-        else { lastTrafficSelection = Entity.Null; resetGate.Clear(); }
+        else { lastTrafficSelection = Entity.Null; resetGate.Clear(); selectedVanillaGate.Clear(); }
         if (!editing)
         {
             Dependency.Complete();
@@ -179,7 +184,7 @@ public partial class BalanceSystem : GameSystemBase
         if (!EntityManager.Exists(node) || !EntityManager.HasBuffer<ConnectedEdge>(node)) return;
         Dependency.Complete();
         var roads = EntityManager.GetBuffer<ConnectedEdge>(node, true);
-        Mod.Log.Info($"Selected {node}: edges={roads.Length}, protected={Protected(node)}, auto={EntityManager.HasComponent<AutomaticJunction>(node)}, custom={EntityManager.HasBuffer<ModifiedLaneConnections>(node)}.");
+        Mod.Log.Info($"Selected {node}: edges={roads.Length}, protected={Protected(node)}, auto={EntityManager.HasComponent<AutomaticJunction>(node)}, custom={EntityManager.HasBuffer<ModifiedLaneConnections>(node)}, overrideSources={OverrideSourceCount(node)}.");
         foreach (var road in roads)
         {
             Entity edge = road.m_Edge;
@@ -208,12 +213,18 @@ public partial class BalanceSystem : GameSystemBase
 
     private void Enqueue(Entity node) { if (queued.Add(node)) pending.Enqueue(node); }
 
+    private int OverrideSourceCount(Entity node) => EntityManager.HasBuffer<ModifiedLaneConnections>(node)
+        ? EntityManager.GetBuffer<ModifiedLaneConnections>(node, true).Length : 0;
+
+    private bool HasEffectiveOverrides(Entity node) => TrafficOverridePolicy.HasOverrides(OverrideSourceCount(node));
+
     private bool Protected(Entity node)
     {
         if (!EntityManager.Exists(node) || EntityManager.HasComponent<Deleted>(node)
             || EntityManager.HasComponent<Temp>(node) || EntityManager.HasComponent<Hidden>(node)) return true;
-        if ((EntityManager.HasComponent<ModifiedConnections>(node) || EntityManager.HasBuffer<ModifiedLaneConnections>(node)) &&
-            !CanUpgradeAutomatic(node)) return true;
+        // Traffic's selection job adds the tag AND a zero-entry buffer before
+        // any edit. Only actual per-source override entries represent settings.
+        if (HasEffectiveOverrides(node) && !CanUpgradeAutomatic(node)) return true;
         using var types = EntityManager.GetComponentTypes(node, Allocator.Temp);
         foreach (var type in types)
             if (type.GetManagedType()?.Name == "CustomLaneDirection") return true;
