@@ -85,17 +85,34 @@ public static class JunctionPlan
             ShareStraight(ordered, lanes, movements, bands);
             return;
         }
-        int baseCount = lanes / group.Length, remainder = lanes % group.Length;
-        var extras = new HashSet<int>(group.OrderBy(i => Math.Abs(movements[i].Angle)).ThenBy(i => movements[i].Source)
-            .ThenBy(i => movements[i].Target).Take(remainder));
-        int start = 0;
-        foreach (int i in ordered)
+        int totalTargets = group.Sum(i => movements[i].TargetLanes);
+        bool overloaded = totalTargets < lanes;
+        int rounds = overloaded ? lanes / totalTargets : 0;
+        var counts = new int[ordered.Length];
+        var limits = new int[ordered.Length];
+        for (int j = 0; j < ordered.Length; j++)
         {
-            int count = baseCount + (extras.Contains(i) ? 1 : 0);
-            bands[i] = new Band(start, count);
-            start += count;
+            int capacity = movements[ordered[j]].TargetLanes;
+            // If total capacity is insufficient, each receiving lane gets the
+            // same whole number of sources first, then at most one extra.
+            counts[j] = overloaded ? rounds * capacity : Math.Min(lanes / group.Length, capacity);
+            limits[j] = overloaded ? (rounds + 1) * capacity : capacity;
         }
-        ShareStraight(ordered, lanes, movements, bands);
+        var priority = Enumerable.Range(0, ordered.Length).OrderBy(j => Math.Abs(movements[ordered[j]].Angle))
+            .ThenBy(j => movements[ordered[j]].Source).ThenBy(j => movements[ordered[j]].Target).ToArray();
+        int remaining = lanes - counts.Sum();
+        while (remaining > 0)
+            foreach (int j in priority)
+                if (remaining > 0 && counts[j] < limits[j]) { counts[j]++; remaining--; }
+        int start = 0;
+        for (int j = 0; j < ordered.Length; j++)
+        {
+            bands[ordered[j]] = new Band(start, counts[j]);
+            start += counts[j];
+        }
+        // Sharing adds paths, so do it only when the real destination capacity
+        // permits it. An overloaded approach uses the minimal balanced merges.
+        if (!overloaded) ShareStraight(ordered, lanes, movements, bands);
     }
 
     private static void ShareStraight(int[] ordered, int lanes, IReadOnlyList<MovementSpec> movements, Band[] bands)
@@ -106,7 +123,8 @@ public static class JunctionPlan
             Math.Abs(movements[straight].Angle) >= Math.Abs(movements[left].Angle) ||
             Math.Abs(movements[straight].Angle) >= Math.Abs(movements[right].Angle)) return;
 
-        if (lanes <= 4)
+        int straightCapacity = movements[straight].TargetLanes;
+        if (lanes <= 4 && straightCapacity >= lanes)
         {
             // Narrow approaches keep through movement available; outer lanes
             // also turn. One-lane approaches necessarily permit all directions.
@@ -115,13 +133,20 @@ public static class JunctionPlan
             bands[right] = new Band(lanes - 1, 1);
             return;
         }
-        // Preserve exclusive outer turn lanes; share each inner boundary with
-        // straight. Five lanes need two turn-capable lanes on either side too.
+        var original = bands[straight];
         var l = bands[left]; var r = bands[right];
-        if (l.Count == 1) l = new Band(l.Start, 2);
-        if (r.Count == 1) r = new Band(r.Start - 1, 2);
+        if (lanes >= 5)
+        {
+            if (l.Count == 1 && movements[left].TargetLanes >= 2) l = new Band(l.Start, 2);
+            if (r.Count == 1 && movements[right].TargetLanes >= 2) r = new Band(r.Start - 1, 2);
+        }
         bands[left] = l; bands[right] = r;
-        int first = l.Start + l.Count - 1;
-        bands[straight] = new Band(first, r.Start - first + 1);
+        int availableLeft = original.Start - (l.Start + l.Count - 1);
+        int availableRight = r.Start - (original.Start + original.Count - 1);
+        int extra = Math.Min(straightCapacity - original.Count, availableLeft + availableRight);
+        int addLeft = Math.Min(availableLeft, (extra + 1) / 2);
+        int addRight = Math.Min(availableRight, extra - addLeft);
+        addLeft += Math.Min(availableLeft - addLeft, extra - addLeft - addRight);
+        bands[straight] = new Band(original.Start - addLeft, original.Count + addLeft + addRight);
     }
 }

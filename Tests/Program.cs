@@ -63,6 +63,20 @@ void ValidateJunction(MovementSpec[] specs)
         int lanes = group.First().SourceLanes;
         var own = output.Where(p => specs[p.Movement].Source == group.Key).ToArray();
         Check(own.Select(p => p.Source).Distinct().Count() == lanes, "every input lane has an exit");
+        int capacity = group.Sum(m => m.TargetLanes);
+        if (capacity >= lanes)
+        {
+            foreach (var movement in group)
+                Check(own.Where(p => specs[p.Movement].Target == movement.Target).Select(p => p.Source).Distinct().Count() <= movement.TargetLanes,
+                    "direction source count, INCLUDING shared lanes, never exceeds receiving capacity");
+            Check(own.All(p => !p.Unsafe), "sufficient total capacity never creates unnecessary merge paths");
+        }
+        else
+        {
+            var loads = own.GroupBy(p => (specs[p.Movement].Target,p.Target)).Select(g => g.Count()).ToArray();
+            Check(loads.Max() - loads.Min() <= 1, "insufficient capacity distributes sources evenly per receiving lane");
+            Check(own.Length == lanes, "overloaded approach uses only the necessary source paths, without extra sharing");
+        }
         if (lanes >= group.Count())
         {
             foreach (var lane in own.GroupBy(p => p.Source))
@@ -125,7 +139,8 @@ for (int destination = 1; destination <= 7; destination++)
     var plan = JunctionPlan.Build(specs);
     var roles = Enumerable.Range(0,lanes).Select(lane => plan.Where(p => p.Source == lane)
         .Select(p => 1 << p.Movement).Distinct().Aggregate(0,(a,b) => a | b)).ToArray();
-    Check(roles.SequenceEqual(rolePatterns[lanes-1]), "exact 1..7 lane shared straight/turn patterns");
+    if (destination >= lanes)
+        Check(roles.SequenceEqual(rolePatterns[lanes-1]), "uncapped 1..7 lane shared straight/turn patterns remain unchanged");
     Check(!plan.Any(p => p.Unsafe && !plan.Any(q => q.Movement == p.Movement && q.Target == p.Target && !q.Unsafe)),
         "each shared lane's direction retains a primary path into every destination");
 }
@@ -133,6 +148,40 @@ foreach (int lanes in new[] {8,9,10,11,12,256})
     ValidateJunction(new[] { new MovementSpec(0,1,lanes,7,Math.PI/2), new MovementSpec(0,2,lanes,7,0),
         new MovementSpec(0,3,lanes,7,-Math.PI/2) });
 Console.WriteLine("PASS shared straight/turn lane patterns: all 1..7 source/destination widths, exact lane roles, full destination coverage, larger widths.");
+// All 1..7 source and independent left/straight/right receiving widths.
+int capacityLayouts = 0;
+for (int source = 1; source <= 7; source++)
+for (int left = 1; left <= 7; left++)
+for (int straight = 1; straight <= 7; straight++)
+for (int right = 1; right <= 7; right++)
+{
+    ValidateJunction(new[] { new MovementSpec(0,1,source,left,Math.PI/2),
+        new MovementSpec(0,2,source,straight,0), new MovementSpec(0,3,source,right,-Math.PI/2) });
+    capacityLayouts++;
+}
+int DirectionSources(IReadOnlyList<LaneAssignment> plan, int movement) =>
+    plan.Where(p => p.Movement == movement).Select(p => p.Source).Distinct().Count();
+foreach (int narrow in new[] {1,2})
+{
+    var spec = new[] { new MovementSpec(0,1,7,7,0), new MovementSpec(0,2,7,narrow,-Math.PI/2) };
+    var plan = JunctionPlan.Build(spec);
+    Check(DirectionSources(plan,1) == narrow && DirectionSources(plan,0) == 7-narrow,
+        "reported 7->7 straight plus 1/2-lane turn caps turning sources and reallocates the rest to straight");
+    ValidateJunction(spec);
+    var three = new[] { new MovementSpec(0,1,7,narrow,Math.PI/2), new MovementSpec(0,2,7,7,0),
+        new MovementSpec(0,3,7,narrow,-Math.PI/2) };
+    var full = JunctionPlan.Build(three);
+    Check(DirectionSources(full,0) <= narrow && DirectionSources(full,2) <= narrow,
+        "shared straight pattern does not expand turns beyond narrow destination capacity");
+    ValidateJunction(three);
+}
+var overloadedEqual = JunctionPlan.Build(new[] { new MovementSpec(0,1,7,1,0), new MovementSpec(0,2,7,1,-Math.PI/2) });
+Check(DirectionSources(overloadedEqual,0) == 4 && DirectionSources(overloadedEqual,1) == 3,
+    "seven sources to two single-lane exits split 4/3");
+var overloadedWeighted = JunctionPlan.Build(new[] { new MovementSpec(0,1,7,2,0), new MovementSpec(0,2,7,1,-Math.PI/2) });
+Check(DirectionSources(overloadedWeighted,0) == 5 && DirectionSources(overloadedWeighted,1) == 2,
+    "seven sources to two-lane and single-lane exits split 5/2, evenly per receiving lane");
+Console.WriteLine($"PASS {capacityLayouts} receiving-capacity layouts: per-direction caps including shared lanes, reassignment, balanced overloaded merges; explicit 7->1/2 regressions.");
 for (int quarter = 0; quarter < 4; quarter++)
 {
     double rotate = quarter * Math.PI / 2;
