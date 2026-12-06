@@ -3,7 +3,7 @@
 このPC（`G:\CS2mod\AutoLaneBalance`）から公開するための手順です。
 
 **公開済みMod：[Auto lane balance（170969）](https://mods.paradoxplaza.com/mods/170969/Windows)。現在は初回公開済みなので、更新には後半の「次回、新しいバージョンを公開するとき」を使ってください。ModIdは設定済みです。**
-**公開設定・サムネイル・Trafficの依存関係は設定済みです。XMLへの追記は不要です。**
+**公開設定・サムネイル・スクリーンショット2枚・Trafficの依存関係は設定済みです。XMLへの追記は不要です。**
 
 公開名は **Auto lane balance**、公開設定のバージョンは **0.5.5**、依存Modは **Traffic 0.2.14** です。
 初回公開の項目は新規Modを作成する場合の参考です。公開済みAutoLaneBalanceの更新でPublishを再実行しないでください。コマンドはPowerShellへ貼り付けます。

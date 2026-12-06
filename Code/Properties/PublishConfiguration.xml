@@ -6,8 +6,15 @@
   <ModVersion Value="0.5.5" />
   <GameVersion Value="1.7.*" />
   <Thumbnail Value="Properties/Thumbnail.png" />
+  <Screenshot Value="Properties/Screenshots/OneWay-Intersection.png" />
+  <Screenshot Value="Properties/Screenshots/Mixed-Intersection.png" />
   <Tag Value="Code Mod" />
   <Dependency Id="80095" DisplayName="Traffic" Version="0.2.14" />
   <ExternalLink Type="github" Url="https://github.com/tikuwadaimyouzin/AutoLaneBalance" />
-  <ChangeLog>Use dedicated left-turn lanes for turns between two-way roads when the approach has at least three incoming lanes. Approaches with one or two incoming lanes retain their existing shared lanes. Preserve right-turn sharing, full destination coverage, bus overlays and manual edits. Untouched automatic presets are upgraded.</ChangeLog>
+  <ChangeLog>## 0.5.5
+- Dedicated left-turn lanes between two-way roads with at least three incoming lanes; one- and two-lane approaches retain sharing.
+- Reduce through connections on shared turn/through lanes to one when through-only lanes can serve the remaining destinations.
+- Fix automatic regeneration after road splitting, replacement, demolition and rebuilding.
+- Preserve manual settings, full destination coverage, bus connections and tram paths.
+- Add screenshots showing automatic lane distribution.</ChangeLog>
 </Publish>
