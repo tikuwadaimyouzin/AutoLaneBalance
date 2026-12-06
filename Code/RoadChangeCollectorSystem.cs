@@ -12,6 +12,8 @@ namespace AutoLaneBalance;
 public partial class RoadChangeCollectorSystem : GameSystemBase
 {
     private EntityQuery nodes, edges;
+    private BalanceSystem balance;
+    private readonly System.Collections.Generic.HashSet<Entity> changedJunctions = new();
     protected override void OnCreate()
     {
         base.OnCreate();
@@ -26,21 +28,31 @@ public partial class RoadChangeCollectorSystem : GameSystemBase
     }
     protected override void OnUpdate()
     {
-        var balance = World.GetExistingSystemManaged<BalanceSystem>();
+        changedJunctions.Clear();
+        balance ??= World.GetExistingSystemManaged<BalanceSystem>();
         if (balance == null || !balance.QueueEnabled) return;
         balance.VerifyGeneratedLanes();
-        var directionNodes = new System.Collections.Generic.HashSet<Entity>();
-        using var changedNodes = nodes.ToEntityArray(Allocator.Temp);
-        foreach (var node in changedNodes) { balance.QueueRoadChange(node); directionNodes.Add(node); }
-        using var changedEdges = edges.ToEntityArray(Allocator.Temp);
-        foreach (var edge in changedEdges)
+        if (!nodes.IsEmptyIgnoreFilter)
         {
-            var value = EntityManager.GetComponentData<Edge>(edge);
-            balance.QueueRoadChange(value.m_Start);
-            balance.QueueRoadChange(value.m_End);
-            directionNodes.Add(value.m_Start); directionNodes.Add(value.m_End);
+            using var changedNodes = nodes.ToEntityArray(Allocator.Temp);
+            foreach (var node in changedNodes) changedJunctions.Add(node);
         }
-        foreach (var node in directionNodes) balance.RefreshApproachDirections(node);
+        if (!edges.IsEmptyIgnoreFilter)
+        {
+            using var changedEdges = edges.ToEntityArray(Allocator.Temp);
+            foreach (var edge in changedEdges)
+            {
+                var value = EntityManager.GetComponentData<Edge>(edge);
+                changedJunctions.Add(value.m_Start); changedJunctions.Add(value.m_End);
+            }
+        }
+        // A node and all its adjoining edges produce the same event. Check
+        // protection once per junction, rather than once per reported entity.
+        foreach (var node in changedJunctions)
+        {
+            balance.QueueRoadChange(node);
+            balance.RefreshApproachDirections(node);
+        }
         balance.ProcessGeneratedRoadChanges();
     }
 }

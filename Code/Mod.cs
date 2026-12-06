@@ -12,6 +12,7 @@ public sealed class Mod : IMod
     internal static readonly ILog Log = LogManager.GetLogger("AutoLaneBalance").SetShowsErrorsInUI(false);
     internal static Options Settings;
     internal static bool ScanRequested;
+    internal static bool Verbose => Settings != null && Settings.DetailedLogging;
     public void OnLoad(UpdateSystem updateSystem)
     {
         var traffic = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Traffic");
@@ -22,7 +23,7 @@ public sealed class Mod : IMod
         }
         if (traffic.GetName().Version != new System.Version(0, 2, 14, 0))
         {
-            Log.Error("This initial build requires Traffic 0.2.14. Automatic changes are disabled for other versions.");
+            Log.Error("This version requires Traffic 0.2.14. Automatic changes are disabled for other versions.");
             return;
         }
         Register(updateSystem);
@@ -40,7 +41,7 @@ public sealed class Mod : IMod
         updateSystem.UpdateBefore<BalanceSystem, Game.Common.ModificationSystem>(SystemUpdatePhase.MainLoop);
         updateSystem.UpdateAfter<RoadChangeCollectorSystem, Game.Common.ModificationSystem>(SystemUpdatePhase.MainLoop);
         updateSystem.UpdateBefore<ResetOverlayRefreshSystem, Traffic.Systems.LaneConnections.GenerateConnectorsSystem>(SystemUpdatePhase.Modification5);
-        Log.Info($"Loaded AutoLaneBalance {typeof(Mod).Assembly.GetName().Version}. Automatic balancing is enabled by default. Existing Traffic connections are protected.");
+        Log.Info($"Loaded AutoLaneBalance {typeof(Mod).Assembly.GetName().Version}. Enabled={Settings.Enabled}, detailedLogging={Settings.DetailedLogging}. Existing manual connections are protected.");
     }
     public void OnDispose() { Settings?.UnregisterInOptionsUI(); Settings = null; Log.Info("Disposed; generated connections remain Traffic data."); }
 }

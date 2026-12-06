@@ -40,6 +40,7 @@ public partial class RoadCommitBeginSystem : GameSystemBase
 public partial class RoadCommitCaptureSystem : GameSystemBase
 {
     private EntityQuery nodes, edges;
+    private readonly HashSet<Entity> targets = new();
     protected override void OnCreate()
     {
         base.OnCreate();
@@ -53,7 +54,7 @@ public partial class RoadCommitCaptureSystem : GameSystemBase
         if (balance == null || !balance.QueueEnabled || !balance.IsRoadCommit(UnityEngine.Time.frameCount)) return;
         using var appliedNodes = nodes.ToEntityArray(Allocator.Temp);
         using var appliedEdges = edges.ToEntityArray(Allocator.Temp);
-        var targets = new HashSet<Entity>();
+        targets.Clear();
         foreach (var node in appliedNodes) targets.Add(node);
         foreach (var entity in appliedEdges)
         {
@@ -61,6 +62,6 @@ public partial class RoadCommitCaptureSystem : GameSystemBase
             targets.Add(edge.m_Start); targets.Add(edge.m_End);
         }
         foreach (var node in targets) balance.CaptureCommittedNode(node);
-        Mod.Log.Info($"Captured road Apply after ToolOutputBarrier: nodes={appliedNodes.Length}, edges={appliedEdges.Length}, targets={targets.Count}, frame={UnityEngine.Time.frameCount}.");
+        if (Mod.Verbose) Mod.Log.Info($"Captured road Apply after ToolOutputBarrier: nodes={appliedNodes.Length}, edges={appliedEdges.Length}, targets={targets.Count}, frame={UnityEngine.Time.frameCount}.");
     }
 }

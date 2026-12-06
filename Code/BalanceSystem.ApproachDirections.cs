@@ -10,13 +10,17 @@ namespace AutoLaneBalance;
 
 public partial class BalanceSystem
 {
+    private readonly Dictionary<(Entity, int), CarLaneFlags> approachDirections = new();
+    private readonly HashSet<Entity> approachEdges = new();
+
     // The native direction collector skips Unsafe paths but not Forbidden
     // ones. Derive approach directions from the permitted real node paths.
     internal void RefreshApproachDirections(Entity node)
     {
         if (!QueueEnabled || !CanVerifyGeneration(node)) return;
         var edges = EntityManager.GetBuffer<ConnectedEdge>(node, true);
-        var directions = new Dictionary<(Entity,int), CarLaneFlags>();
+        var directions = approachDirections;
+        directions.Clear();
         foreach (var sub in EntityManager.GetBuffer<SubLane>(node, true))
         {
             Entity entity = sub.m_SubLane;
@@ -30,7 +34,8 @@ public partial class BalanceSystem
             directions[key] = flags | (car.m_Flags & ApproachDirectionPolicy.Mask);
         }
         using var commands = new EntityCommandBuffer(Allocator.Temp);
-        var changedEdges = new HashSet<Entity>();
+        var changedEdges = approachEdges;
+        changedEdges.Clear();
         int changed = 0;
         foreach (var road in edges)
         {
@@ -59,6 +64,6 @@ public partial class BalanceSystem
         foreach (var edge in changedEdges)
             if (!EntityManager.HasComponent<BatchesUpdated>(edge)) commands.AddComponent<BatchesUpdated>(edge);
         commands.Playback(EntityManager);
-        if (changed != 0) Mod.Log.Info($"Synchronized approach directions for {node}: lanes={changed}; forbidden/unsafe paths excluded.");
+        if (changed != 0 && Mod.Verbose) Mod.Log.Info($"Synchronized approach directions for {node}: lanes={changed}; forbidden/unsafe paths excluded.");
     }
 }

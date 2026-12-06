@@ -26,8 +26,7 @@ public partial class BalanceSystem
             Mod.Log.Info($"Road Apply preserves {node}: automatic snapshot no longer matches; no retirement authorization.");
             return;
         }
-        using var types = EntityManager.GetComponentTypes(node, Allocator.Temp);
-        foreach (var type in types) if (type.GetManagedType()?.Name == "CustomLaneDirection") return;
+        if (HasManualLaneDirections(node)) return;
         var sources = new HashSet<Entity>();
         foreach (var source in EntityManager.GetBuffer<ModifiedLaneConnections>(node, true)) sources.Add(source.modifiedConnections);
         commitSources[node] = sources;
@@ -78,7 +77,7 @@ public partial class BalanceSystem
             Mod.Log.Info($"Retired untouched automatic preset after road commit for {node}; native topology will regenerate before balancing.");
         }
         int arms = EntityManager.HasBuffer<ConnectedEdge>(node) ? EntityManager.GetBuffer<ConnectedEdge>(node, true).Length : -1;
-        Mod.Log.Info($"Road Apply target {node}: arms={arms}, auto={EntityManager.HasComponent<AutomaticJunction>(node)}, overrideSources={OverrideSourceCount(node)}, protected={Protected(node)}.");
+        if (Mod.Verbose) Mod.Log.Info($"Road Apply target {node}: arms={arms}, auto={EntityManager.HasComponent<AutomaticJunction>(node)}, overrideSources={OverrideSourceCount(node)}, protected={Protected(node)}.");
         QueueRoadChange(node);
     }
 }

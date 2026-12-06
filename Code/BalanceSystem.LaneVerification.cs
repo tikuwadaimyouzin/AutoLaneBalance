@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using Game.Common;
 using Game.Net;
 using Game.Pathfind;
@@ -14,12 +13,21 @@ namespace AutoLaneBalance;
 public partial class BalanceSystem
 {
     private const int MaxGenerationRefreshes = 2;
+    // Main-thread scratch storage. Collections are cleared before each use;
+    // each validation still reads fresh ECS data; scratch contents are never validity results.
+    private readonly List<Entity> regenerationWork = new();
+    private readonly List<Entity> verificationWork = new();
+    private readonly HashSet<Entity> updateEntities = new();
+    private readonly Dictionary<(Entity, int, Entity, int), PathMethod> expectedPaths = new();
+    private readonly Dictionary<(Entity, int, Entity, int), PathMethod> actualPaths = new();
     private readonly HashSet<Entity> verifyGeneration = new();
     private readonly HashSet<Entity> refreshGeneration = new();
     private readonly Dictionary<Entity, int> generationAttempts = new();
 
     private void ClearGenerationTracking()
-    { verifyGeneration.Clear(); refreshGeneration.Clear(); generationAttempts.Clear(); }
+    { verifyGeneration.Clear(); refreshGeneration.Clear(); generationAttempts.Clear();
+      regenerationWork.Clear(); verificationWork.Clear(); updateEntities.Clear(); expectedPaths.Clear(); actualPaths.Clear();
+      approachDirections.Clear(); approachEdges.Clear(); }
     private void TrackGeneration(Entity node)
     {
         verifyGeneration.Add(node);
@@ -36,13 +44,17 @@ public partial class BalanceSystem
 
     private int ApplyGenerationRefreshes()
     {
+        if (refreshGeneration.Count == 0) return 0;
         int count = 0;
-        foreach (var node in refreshGeneration.ToArray())
+        regenerationWork.Clear();
+        foreach (var node in refreshGeneration) regenerationWork.Add(node);
+        foreach (var node in regenerationWork)
         {
-            if (count >= 8) break;
+            if (count >= MaxUpdatesPerFrame) break;
             if (!CanVerifyGeneration(node)) { StopTrackingGeneration(node); continue; }
             using var commands = new EntityCommandBuffer(Allocator.Temp);
-            var update = new HashSet<Entity> { node };
+            var update = updateEntities;
+            update.Clear(); update.Add(node);
             foreach (var road in EntityManager.GetBuffer<ConnectedEdge>(node, true))
             {
                 update.Add(road.m_Edge);
@@ -59,7 +71,7 @@ public partial class BalanceSystem
             commands.Playback(EntityManager);
             refreshGeneration.Remove(node);
             // Refresh Traffic's selected view in the SAME pass as real lanes.
-            if (World.GetOrCreateSystemManaged<ToolSystem>().activeTool is Traffic.Tools.LaneConnectorToolSystem tool &&
+            if (tools.activeTool is Traffic.Tools.LaneConnectorToolSystem tool &&
                 tool.SelectedNode == node) OverlayRefresh = node;
             count++;
             Mod.Log.Info($"Requested lane regeneration for {node} before the main modification pipeline.");
@@ -71,7 +83,9 @@ public partial class BalanceSystem
     {
         if (verifyGeneration.Count == 0) return;
         Dependency.Complete();
-        foreach (var node in verifyGeneration.ToArray())
+        verificationWork.Clear();
+        foreach (var node in verifyGeneration) verificationWork.Add(node);
+        foreach (var node in verificationWork)
         {
             if (!CanVerifyGeneration(node))
             {
@@ -80,7 +94,8 @@ public partial class BalanceSystem
                 continue;
             }
             if (refreshGeneration.Contains(node)) continue;
-            var expected = new Dictionary<(Entity, int, Entity, int), PathMethod>();
+            var expected = expectedPaths;
+            expected.Clear();
             foreach (var source in EntityManager.GetBuffer<ModifiedLaneConnections>(node, true))
                 foreach (var connection in EntityManager.GetBuffer<GeneratedConnection>(source.modifiedConnections, true))
                 {
@@ -88,7 +103,8 @@ public partial class BalanceSystem
                     expected.TryGetValue(key, out var methods);
                     expected[key] = methods | connection.method;
                 }
-            var actual = new Dictionary<(Entity, int, Entity, int), PathMethod>();
+            var actual = actualPaths;
+            actual.Clear();
             var edges = EntityManager.GetBuffer<ConnectedEdge>(node, true);
             foreach (var entry in EntityManager.GetBuffer<SubLane>(node, true))
             {
