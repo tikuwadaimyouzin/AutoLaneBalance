@@ -29,13 +29,14 @@ public partial class BalanceSystem : GameSystemBase
     private readonly ResetRebalanceGate<Entity> resetGate = new();
     private readonly SelectedVanillaGate<Entity> selectedVanillaGate = new();
     internal Entity OverlayRefresh { get; set; }
-    private readonly SettledNodeQueue<Entity> pending = new();
+    private readonly PendingNodeQueue<Entity> pending = new();
     private readonly Dictionary<Entity, int> retries = new();
     private string lastReject;
     internal bool QueueEnabled => loaded && Mod.Settings != null && Mod.Settings.Enabled;
     private bool loaded, wasEnabled;
     private Entity fakePrefab;
     private int applied, skipped;
+    private int workBudget;
     private readonly Dictionary<string, int> skipReasons = new();
 
     private sealed class Endpoint
@@ -95,15 +96,15 @@ public partial class BalanceSystem : GameSystemBase
         }
         wasEnabled = true;
 
-        // Committed road changes are collected AFTER lane generation. Debounce
-        // for two frames; a still-active road tool must not block real nodes.
+        // Before the native pipeline, request generation for the presets built
+        // after its previous pass. Road analysis itself runs AFTER that pipeline.
         var activeTool = World.GetOrCreateSystemManaged<ToolSystem>().activeTool;
         bool editing = !RoadUpdatePolicy.CanProcessCommitted(activeTool is DefaultToolSystem, activeTool is NetToolSystem);
         bool refreshAllowed = !editing || (activeTool is Traffic.Tools.LaneConnectorToolSystem laneTool &&
             laneTool.ToolMode == Traffic.Tools.LaneConnectorToolSystem.Mode.Default &&
             laneTool.ToolState == Traffic.Tools.LaneConnectorToolSystem.State.SelectingSourceConnector);
         int refreshes = refreshAllowed ? ApplyGenerationRefreshes() : 0;
-        int count = Math.Min(8 - refreshes, pending.Count);
+        workBudget = 8 - refreshes;
         if (activeTool is Traffic.Tools.LaneConnectorToolSystem trafficTool)
         {
             Entity selected = trafficTool.SelectedNode;
@@ -112,7 +113,7 @@ public partial class BalanceSystem : GameSystemBase
                 lastTrafficSelection = selected;
                 AuditSelection(selected);
                 Enqueue(selected);
-                Mod.Log.Info($"Queued Traffic selection {selected}; analysis waits until the default tool is active.");
+                Mod.Log.Info($"Queued Traffic selection {selected}; idle selection is handled after Traffic editing settles.");
             }
             if (selected != Entity.Null && EntityManager.Exists(selected))
             {
@@ -139,7 +140,6 @@ public partial class BalanceSystem : GameSystemBase
                         if (TryBalance(selected))
                         {
                             applied++;
-                            OverlayRefresh = selected;
                             Mod.Log.Info(applyReset
                                 ? $"Rebalanced Traffic reset {selected} without leaving the lane connector tool."
                                 : $"Initialized selected vanilla junction {selected}; empty Traffic placeholder is not a manual edit.");
@@ -151,42 +151,41 @@ public partial class BalanceSystem : GameSystemBase
             else { resetGate.Clear(); selectedVanillaGate.Clear(); }
         }
         else { lastTrafficSelection = Entity.Null; resetGate.Clear(); selectedVanillaGate.Clear(); }
-        if (!editing)
-        {
-            Dependency.Complete();
-            for (int i = 0; i < count; i++)
-            {
-                if (!pending.TryTake(UnityEngine.Time.frameCount, out Entity node)) break;
-                // Tool Apply can commit a new edit earlier in THIS MainLoop.
-                // Wait until the native modification pass has rebuilt that edit.
-                if (!Protected(node) && RoadDirtyThisFrame(node))
-                {
-                    pending.Mark(node, UnityEngine.Time.frameCount);
-                    continue;
-                }
-                lastReject = null;
-                try
-                {
-                    if (TryBalance(node)) { applied++; retries.Remove(node); }
-                    else
-                    {
-                        skipped++;
-                        retries.TryGetValue(node, out int attempts);
-                        if (RoadUpdatePolicy.CanRetry(lastReject, attempts))
-                        {
-                            retries[node] = attempts + 1;
-                            pending.Mark(node, UnityEngine.Time.frameCount, 2 << attempts);
-                            Mod.Log.Info($"Retry committed junction {node}: reason={lastReject}, attempt={attempts + 1}.");
-                        }
-                        else retries.Remove(node);
-                    }
-                }
-                catch (Exception ex) { skipped++; retries.Remove(node); Mod.Log.Error(ex, $"Skipped node {node}: connection generation failed."); }
-            }
-            if (count > 0 && pending.Count == 0)
-                Mod.Log.Info($"Scan completed. Changed={applied}, skipped={skipped}. Reasons: {string.Join(", ", skipReasons.OrderBy(x => x.Key).Select(x => $"{x.Key}={x.Value}"))}");
-        }
+    }
 
+    // Called once after the native modification pipeline and its barriers.
+    // No frame delay and no Created/Updated polling: geometry is ready here.
+    internal void ProcessGeneratedRoadChanges()
+    {
+        if (!QueueEnabled || fakePrefab == Entity.Null) return;
+        var tool = World.GetOrCreateSystemManaged<ToolSystem>().activeTool;
+        if (!RoadUpdatePolicy.CanProcessCommitted(tool is DefaultToolSystem, tool is NetToolSystem)) return;
+        int count = Math.Min(workBudget, pending.Count);
+        Dependency.Complete();
+        for (int i = 0; i < count; i++)
+        {
+            if (!pending.TryTake(UnityEngine.Time.frameCount, out Entity node)) break;
+            lastReject = null;
+            try
+            {
+                if (TryBalance(node)) { applied++; retries.Remove(node); }
+                else
+                {
+                    skipped++;
+                    retries.TryGetValue(node, out int attempts);
+                    if (RoadUpdatePolicy.CanRetry(lastReject, attempts))
+                    {
+                        retries[node] = attempts + 1;
+                        pending.Mark(node, UnityEngine.Time.frameCount, 2 << attempts);
+                        Mod.Log.Info($"Retry committed junction {node}: reason={lastReject}, attempt={attempts + 1}.");
+                    }
+                    else retries.Remove(node);
+                }
+            }
+            catch (Exception ex) { skipped++; retries.Remove(node); Mod.Log.Error(ex, $"Skipped node {node}: connection generation failed."); }
+        }
+        if (count > 0 && pending.Count == 0)
+            Mod.Log.Info($"Scan completed. Changed={applied}, skipped={skipped}. Reasons: {string.Join(", ", skipReasons.OrderBy(x => x.Key).Select(x => $"{x.Key}={x.Value}"))}");
     }
 
     private void AuditSelection(Entity node)
@@ -222,15 +221,6 @@ public partial class BalanceSystem : GameSystemBase
     }
 
     private void Enqueue(Entity node) { pending.Mark(node, UnityEngine.Time.frameCount); }
-
-    private bool RoadDirtyThisFrame(Entity node)
-    {
-        if (EntityManager.HasComponent<Created>(node) || EntityManager.HasComponent<Updated>(node)) return true;
-        if (!EntityManager.HasBuffer<ConnectedEdge>(node)) return false;
-        foreach (var road in EntityManager.GetBuffer<ConnectedEdge>(node, true))
-            if (EntityManager.HasComponent<Created>(road.m_Edge) || EntityManager.HasComponent<Updated>(road.m_Edge)) return true;
-        return false;
-    }
 
     internal void QueueRoadChange(Entity node)
     {
@@ -469,7 +459,7 @@ public partial class BalanceSystem : GameSystemBase
                 return Reject("preserved-connection-missing", node.ToString());
         if (proposed.SetEquals(ConnectionSet(originalPlan))) return Reject("already-balanced", node.ToString());
         if (Protected(node)) return Reject("protected-before-commit", node.ToString());
-        Commit(node, edges, plan);
+        Commit(node, plan);
         if (applied < 8) Mod.Log.Info($"Balanced {node}: connections={proposed.Count}, generalMovements={movements.Values.Count(x => x.Kind == LaneKind.General)}, busMovements={movements.Values.Count(x => x.Kind == LaneKind.Bus)}, bikeMovements={movements.Values.Count(x => x.Kind == LaneKind.Bicycle)}. Rail and mode transitions preserved.");
         return true;
     }
@@ -549,7 +539,7 @@ public partial class BalanceSystem : GameSystemBase
         return true;
     }
 
-    private void Commit(Entity node, List<Entity> edges, Dictionary<Endpoint, List<GeneratedConnection>> plan)
+    private void Commit(Entity node, Dictionary<Endpoint, List<GeneratedConnection>> plan)
     {
         using var commands = new EntityCommandBuffer(Allocator.Temp);
         if (EntityManager.HasBuffer<ModifiedLaneConnections>(node))
@@ -584,15 +574,8 @@ public partial class BalanceSystem : GameSystemBase
             modifications.Add(modification);
             sourceSnapshots.Add(new AutomaticSource { Value = modification });
         }
-        var update = new HashSet<Entity> { node };
-        foreach (var edge in edges)
-        {
-            update.Add(edge);
-            var data = EntityManager.GetComponentData<Edge>(edge);
-            update.Add(data.m_Start); update.Add(data.m_End);
-        }
-        foreach (var entity in update)
-            if (EntityManager.Exists(entity) && !EntityManager.HasComponent<Updated>(entity)) commands.AddComponent<Updated>(entity);
+        // Updated is set by ApplyGenerationRefreshes immediately BEFORE the
+        // next native pass. Tags written here would be cleared by Cleanup.
         commands.Playback(EntityManager);
         TrackGeneration(node);
     }

@@ -283,19 +283,19 @@ Console.WriteLine("PASS Traffic empty-placeholder regression: untouched selectio
 Check(RoadUpdatePolicy.CanProcessCommitted(true, false), "default tool permits committed work");
 Check(RoadUpdatePolicy.CanProcessCommitted(false, true), "ROAD TOOL must not defer committed work until Traffic is opened");
 Check(!RoadUpdatePolicy.CanProcessCommitted(false, false), "other editing tools remain deferred");
-var roadQueue = new SettledNodeQueue<int>();
+var roadQueue = new PendingNodeQueue<int>();
 roadQueue.Mark(7, 100);
 roadQueue.Mark(7, 100); roadQueue.Mark(7, 100); // node plus its adjacent edge events
 Check(roadQueue.Count == 1, "duplicate dirty events coalesce");
-Check(!roadQueue.TryTake(100, out _), "not same geometry-generation frame");
-Check(!roadQueue.TryTake(101, out _), "wait for geometry to settle");
-Check(roadQueue.TryTake(102, out int newJunction) && newJunction == 7, "new junction ready without any Traffic selection event");
+Check(roadQueue.TryTake(100, out int newJunction) && newJunction == 7, "generation barrier, not a frame delay, makes a new junction ready");
 Check(roadQueue.Count == 0, "processed event consumed once");
 
 roadQueue.Mark(1, 200);
 roadQueue.Mark(1, 201);
-Check(!roadQueue.TryTake(202, out _), "another road edit postpones stale geometry");
-Check(roadQueue.TryTake(203, out _), "latest committed geometry becomes ready");
+Check(roadQueue.TryTake(201, out _), "latest generated road is ready in its commit frame");
+roadQueue.Mark(1, 210, 8);
+roadQueue.Mark(1, 211);
+Check(roadQueue.TryTake(211, out _), "a fresh commit supersedes a prior geometry retry delay");
 roadQueue.Mark(1, 300, 10); roadQueue.Mark(2, 300, 2);
 Check(roadQueue.TryTake(302, out int readyNode) && readyNode == 2, "deferred node does not starve ready junctions");
 Check(!roadQueue.TryTake(302, out _), "deferred node stays queued");
@@ -308,20 +308,20 @@ Check(roadQueue.Count == 0 && !roadQueue.TryTake(1000, out _), "load/disable can
 for (int retry = 0; retry < RoadUpdatePolicy.MaxRetries; retry++)
     Check(RoadUpdatePolicy.CanRetry("incomplete-node-lanes", retry), "incomplete geometry has bounded retries");
 Check(!RoadUpdatePolicy.CanRetry("incomplete-node-lanes", RoadUpdatePolicy.MaxRetries), "retry count bounded");
-foreach (var reason in new[] { "protected-or-unavailable", "non-tram-track", "mixed-general-directions", "already-balanced", "turn-restrictions" })
+foreach (var reason in new[] { "missing-node", "deleted-node", "preview-node", "existing-connection-settings", "manual-lane-directions", "non-tram-track", "mixed-general-directions", "already-balanced", "turn-restrictions" })
     Check(!RoadUpdatePolicy.CanRetry(reason, 0), "protected/permanent/no-op outcomes do not spin");
-var recycled = new SettledNodeQueue<(int Index, int Version)>();
+var recycled = new PendingNodeQueue<(int Index, int Version)>();
 recycled.Mark((1, 1), 500); recycled.Mark((1, 2), 500);
 Check(recycled.Count == 2, "entity version distinguishes rebuilt node from stale entity");
 
-// Reproduce the reported 7/7 and 7/6 build workflow without selecting Traffic.
+// Planner + queue checks only. These do not simulate the Unity update phases.
 foreach (var widths in new[] { (7,7), (7,6), (7,4) })
 {
     roadQueue.Mark(1, 600);
-    Check(roadQueue.TryTake(602, out _) && RoadUpdatePolicy.CanProcessCommitted(false, true), "build-event path executes with road tool still active");
+    Check(roadQueue.TryTake(600, out _) && RoadUpdatePolicy.CanProcessCommitted(false, true), "build-event path executes with road tool still active");
     ValidateJunction(Cross(widths.Item1,widths.Item2,widths.Item1,widths.Item2));
 }
-Console.WriteLine("PASS committed-road pipeline: road tool active, post-generation debounce, dirty-event coalescing, readiness/fairness, budgets, bounded retries, entity reuse and 7/7, 7/6, 7/4 builds without Traffic selection.");
+Console.WriteLine("PASS road work queue and planner: immediate readiness, event coalescing, retry supersession, fairness, budgets, entity reuse and 7/7, 7/6, 7/4 plans. In-game scheduling requires a game test.");
 
 // Same number of curves does not prove the expected lane graph was generated.
 var verifySpecs = Cross(7,7,7,7);

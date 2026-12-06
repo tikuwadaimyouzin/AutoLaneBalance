@@ -10,7 +10,7 @@
     <Compile Include="../Code/ResetRebalanceGate.cs" Link="ResetRebalanceGate.cs" />
     <Compile Include="../Code/SelectedVanillaGate.cs" Link="SelectedVanillaGate.cs" />
     <Compile Include="../Code/TrafficOverridePolicy.cs" Link="TrafficOverridePolicy.cs" />
-    <Compile Include="../Code/SettledNodeQueue.cs" Link="SettledNodeQueue.cs" />
+    <Compile Include="../Code/PendingNodeQueue.cs" Link="PendingNodeQueue.cs" />
     <Compile Include="../Code/RoadUpdatePolicy.cs" Link="RoadUpdatePolicy.cs" />
     <Compile Include="../Code/ConnectionCoverage.cs" Link="ConnectionCoverage.cs" />
     <Compile Include="../Code/RoadCommitGate.cs" Link="RoadCommitGate.cs" />

@@ -29,7 +29,6 @@ public partial class RoadChangeCollectorSystem : GameSystemBase
         var balance = World.GetExistingSystemManaged<BalanceSystem>();
         if (balance == null || !balance.QueueEnabled) return;
         balance.VerifyGeneratedLanes();
-        if (nodes.IsEmptyIgnoreFilter && edges.IsEmptyIgnoreFilter) return;
         using var changedNodes = nodes.ToEntityArray(Allocator.Temp);
         foreach (var node in changedNodes) balance.QueueRoadChange(node);
         using var changedEdges = edges.ToEntityArray(Allocator.Temp);
@@ -39,5 +38,6 @@ public partial class RoadChangeCollectorSystem : GameSystemBase
             balance.QueueRoadChange(value.m_Start);
             balance.QueueRoadChange(value.m_End);
         }
+        balance.ProcessGeneratedRoadChanges();
     }
 }

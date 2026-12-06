@@ -23,7 +23,7 @@ public partial class BalanceSystem
     private void TrackGeneration(Entity node)
     {
         verifyGeneration.Add(node);
-        refreshGeneration.Remove(node);
+        refreshGeneration.Add(node);
         generationAttempts[node] = 0;
     }
     private void StopTrackingGeneration(Entity node)
@@ -58,6 +58,9 @@ public partial class BalanceSystem
                     commands.AddComponent<Updated>(entity);
             commands.Playback(EntityManager);
             refreshGeneration.Remove(node);
+            // Refresh Traffic's selected view in the SAME pass as real lanes.
+            if (World.GetOrCreateSystemManaged<ToolSystem>().activeTool is Traffic.Tools.LaneConnectorToolSystem tool &&
+                tool.SelectedNode == node) OverlayRefresh = node;
             count++;
             Mod.Log.Info($"Requested lane regeneration for {node} before the main modification pipeline.");
         }
