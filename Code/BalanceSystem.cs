@@ -22,7 +22,7 @@ namespace AutoLaneBalance;
 
 public partial class BalanceSystem : GameSystemBase
 {
-    private const int AlgorithmVersion = 6;
+    private const int AlgorithmVersion = 7;
     private EntityQuery allNodes;
     private Entity lastTrafficSelection;
     private EntityQuery actionOverlay;
@@ -361,6 +361,7 @@ public partial class BalanceSystem : GameSystemBase
         }
 
         var movements = new Dictionary<(LaneKind, Entity, Entity), Movement>();
+        var motorMovements = new Dictionary<(Entity, Entity), PathMethod>();
         var preserved = new List<GeneratedConnection>();
         var originalPlan = new Dictionary<Endpoint, List<GeneratedConnection>>();
         var plan = new Dictionary<Endpoint, List<GeneratedConnection>>();
@@ -396,7 +397,10 @@ public partial class BalanceSystem : GameSystemBase
                 method = methods, isUnsafe = unsafeConnection
             };
             AddConnection(originalPlan, source, original);
-            PathMethod redistributed = sourceEdge == targetEdge ? 0 :
+            bool motorRoad = sourceEdge != targetEdge && PublicRoadPlan.IsMotorRoad(source.Kind) &&
+                PublicRoadPlan.IsMotorRoad(target.Kind) && (methods & PathMethod.Road) != 0;
+            PathMethod redistributed = sourceEdge == targetEdge ? 0 : motorRoad ?
+                methods & (PathMethod.Road | PathMethod.Bicycle) :
                 MixedLanePolicy.RedistributedMethods(source.Kind, target.Kind, methods);
             PathMethod fixedMethods = methods & ~redistributed;
             if (fixedMethods != 0)
@@ -410,13 +414,49 @@ public partial class BalanceSystem : GameSystemBase
                 preserved.Add(fixedConnection);
             }
             if (redistributed == 0) continue;
+            if (motorRoad)
+            {
+                var motorKey = (sourceEdge, targetEdge);
+                motorMovements.TryGetValue(motorKey, out var existing);
+                motorMovements[motorKey] = existing | redistributed;
+                continue;
+            }
             var key = (source.Kind, sourceEdge, targetEdge);
             if (!movements.TryGetValue(key, out var movement))
                 movements.Add(key, movement = new Movement { Source = sourceEdge, Target = targetEdge, Kind = source.Kind });
             movement.Methods |= redistributed;
         }
 
-        foreach (LaneKind kind in new[] { LaneKind.General, LaneKind.Bus, LaneKind.Bicycle })
+        var motorSources = endpoints.Values.Where(x => x.Incoming && PublicRoadPlan.IsMotorRoad(x.Kind))
+            .GroupBy(x => x.Edge).ToDictionary(g => g.Key, g => g.OrderBy(x => x.Order).ThenBy(x => x.Lane).ToList());
+        var motorTargets = endpoints.Values.Where(x => !x.Incoming && PublicRoadPlan.IsMotorRoad(x.Kind))
+            .GroupBy(x => x.Edge).ToDictionary(g => g.Key, g => g.OrderBy(x => x.Order).ThenBy(x => x.Lane).ToList());
+        var motorKeys = motorMovements.Keys.OrderBy(k => k.Item1).ThenBy(k => k.Item2).ToArray();
+        var motorSpecs = new List<PublicRoadMovement>();
+        foreach (var key in motorKeys)
+        {
+            var from = motorSources[key.Item1]; var to = motorTargets[key.Item2];
+            float2 incoming = float2.zero, outgoing = float2.zero;
+            foreach (var lane in from) incoming += lane.Direction;
+            foreach (var lane in to) outgoing += lane.Direction;
+            motorSpecs.Add(new PublicRoadMovement(edges.IndexOf(key.Item1), edges.IndexOf(key.Item2),
+                JunctionPlan.TurnAngle(incoming.x, incoming.y, outgoing.x, outgoing.y),
+                from.Select(x => x.Kind).ToArray(), to.Select(x => x.Kind).ToArray()));
+        }
+        foreach (var pair in PublicRoadPlan.Build(motorSpecs))
+        {
+            var key = motorKeys[pair.Movement];
+            var a = motorSources[key.Item1][pair.Source]; var b = motorTargets[key.Item2][pair.Target];
+            PathMethod method = MixedLanePolicy.SharedMethods(motorMovements[key], a.Methods, b.Methods);
+            if ((method & PathMethod.Road) == 0) return Reject("incompatible-mode-gap", node.ToString());
+            AddConnection(plan, a, new GeneratedConnection {
+                sourceEntity = a.Edge, targetEntity = b.Edge, laneIndexMap = new int2(a.Lane, b.Lane),
+                carriagewayAndGroupIndexMap = new int4(a.Group, b.Group), lanePositionMap = new float3x2(a.LocalPosition, b.LocalPosition),
+                method = method, isUnsafe = pair.Unsafe
+            });
+        }
+
+        foreach (LaneKind kind in new[] { LaneKind.Bicycle })
         {
             var sources = endpoints.Values.Where(x => x.Kind == kind && x.Incoming).GroupBy(x => x.Edge)
                 .ToDictionary(g => g.Key, g => g.OrderBy(x => x.Order).ThenBy(x => x.Lane).ToList());
@@ -468,7 +508,7 @@ public partial class BalanceSystem : GameSystemBase
         if (proposed.SetEquals(ConnectionSet(originalPlan))) return Reject("already-balanced", node.ToString());
         if (Protected(node)) return Reject("protected-before-commit", node.ToString());
         Commit(node, plan);
-        Mod.Log.Info($"Balanced {node}: connections={proposed.Count}, generalMovements={movements.Values.Count(x => x.Kind == LaneKind.General)}, busMovements={movements.Values.Count(x => x.Kind == LaneKind.Bus)}, bikeMovements={movements.Values.Count(x => x.Kind == LaneKind.Bicycle)}. Rail and mode transitions preserved.");
+        Mod.Log.Info($"Balanced {node}: connections={proposed.Count}, roadMovements={motorMovements.Count}, busSources={motorSources.Values.Sum(lanes => lanes.Count(x => x.Kind == LaneKind.Bus))}, bikeMovements={movements.Values.Count(x => x.Kind == LaneKind.Bicycle)}. Rail and mode transitions preserved.");
         return true;
     }
 
