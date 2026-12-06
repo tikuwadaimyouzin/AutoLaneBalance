@@ -29,15 +29,18 @@ public partial class RoadChangeCollectorSystem : GameSystemBase
         var balance = World.GetExistingSystemManaged<BalanceSystem>();
         if (balance == null || !balance.QueueEnabled) return;
         balance.VerifyGeneratedLanes();
+        var directionNodes = new System.Collections.Generic.HashSet<Entity>();
         using var changedNodes = nodes.ToEntityArray(Allocator.Temp);
-        foreach (var node in changedNodes) balance.QueueRoadChange(node);
+        foreach (var node in changedNodes) { balance.QueueRoadChange(node); directionNodes.Add(node); }
         using var changedEdges = edges.ToEntityArray(Allocator.Temp);
         foreach (var edge in changedEdges)
         {
             var value = EntityManager.GetComponentData<Edge>(edge);
             balance.QueueRoadChange(value.m_Start);
             balance.QueueRoadChange(value.m_End);
+            directionNodes.Add(value.m_Start); directionNodes.Add(value.m_End);
         }
+        foreach (var node in directionNodes) balance.RefreshApproachDirections(node);
         balance.ProcessGeneratedRoadChanges();
     }
 }
