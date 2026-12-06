@@ -7,6 +7,7 @@
   <ItemGroup>
     <Compile Include="../Code/RoadEligibility.cs" Link="RoadEligibility.cs" />
     <Compile Include="../Code/MixedLanePolicy.cs" Link="MixedLanePolicy.cs" />
+    <Compile Include="../Code/PublicRoadPlan.cs" Link="PublicRoadPlan.cs" />
     <Compile Include="../Code/ResetRebalanceGate.cs" Link="ResetRebalanceGate.cs" />
     <Compile Include="../Code/SelectedVanillaGate.cs" Link="SelectedVanillaGate.cs" />
     <Compile Include="../Code/TrafficOverridePolicy.cs" Link="TrafficOverridePolicy.cs" />
