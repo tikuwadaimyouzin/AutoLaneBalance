@@ -39,7 +39,7 @@ foreach(var spec in ordinary) Hash(JunctionPlan.Build(spec));
 foreach(var spec in publicRoads) Hash(PublicRoadPlan.Build(spec));
 string hash=fingerprint.ToString("X16");
 int expectIndex=Array.IndexOf(args,"--expect");
-string expected=expectIndex>=0 ? args.ElementAtOrDefault(expectIndex+1) : "8F4976B42B2BCF55";
+string expected=expectIndex>=0 ? args.ElementAtOrDefault(expectIndex+1) : "06A2F716762646BC";
 if(!string.Equals(expected,hash,StringComparison.OrdinalIgnoreCase))
     throw new Exception($"Allocation output changed: expected {expected}, actual {hash}");
 if(args.Contains("--verify-only"))

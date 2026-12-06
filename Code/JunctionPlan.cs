@@ -80,6 +80,15 @@ public static class JunctionPlan
         {
             var band = sourceBands[i];
             int targets = movements[i].TargetLanes;
+            var throughCounts = SharedThroughCounts(i, movements, sourceBands);
+            if (throughCounts != null)
+            {
+                int target = 0;
+                for (int source = 0; source < throughCounts.Length; source++)
+                    for (int j = 0; j < throughCounts[source]; j++)
+                        result.Add(new LaneAssignment(i, band.Start + source, target++, false));
+                continue;
+            }
             int pairs = Math.Max(band.Count, targets), previousTarget = -1;
             for (int j = 0; j < pairs; j++)
             {
@@ -89,6 +98,46 @@ public static class JunctionPlan
             }
         }
         return result;
+    }
+
+    // Keep a shared turn/through lane's THROUGH fanout at one whenever a
+    // through-only lane can cover the remaining destinations. Direction bands,
+    // turn mappings and standalone LanePlan behavior are unchanged.
+    private static int[] SharedThroughCounts(int index, IReadOnlyList<MovementSpec> movements, Band[] bands)
+    {
+        var movement = movements[index];
+        var band = bands[index];
+        if (movement.TargetLanes <= band.Count) return null;
+        for (int i = 0; i < movements.Count; i++)
+            if (i != index && movements[i].Source == movement.Source &&
+                Math.Abs(movements[i].Angle) <= Math.Abs(movement.Angle)) return null;
+
+        int[] counts = null;
+        int shared = 0;
+        for (int i = 0; i < movements.Count; i++)
+        {
+            if (i == index || movements[i].Source != movement.Source) continue;
+            int start = Math.Max(band.Start, bands[i].Start);
+            int end = Math.Min(band.Start + band.Count, bands[i].Start + bands[i].Count);
+            if (start >= end) continue;
+            counts ??= new int[band.Count];
+            for (int lane = start; lane < end; lane++)
+                if (counts[lane - band.Start] == 0) { counts[lane - band.Start] = -1; shared++; }
+        }
+        if (counts == null || shared == band.Count) return null;
+        int exclusive = band.Count - shared, remaining = movement.TargetLanes - shared;
+        int ordinal = 0;
+        for (int lane = 0; lane < counts.Length; lane++)
+        {
+            if (counts[lane] < 0) { counts[lane] = 1; continue; }
+            // Same monotone, balanced partition as LanePlan, applied only to
+            // through-only lanes after reserving one target per shared lane.
+            int first = (ordinal * remaining + exclusive - 1) / exclusive;
+            int next = ((ordinal + 1) * remaining + exclusive - 1) / exclusive;
+            counts[lane] = next - first;
+            ordinal++;
+        }
+        return counts;
     }
 
     private static int ComparePriority(MovementSpec a, MovementSpec b)

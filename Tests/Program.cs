@@ -840,3 +840,53 @@ Check(mixedSevenFour.Length == 7 && mixedSevenFourPlan.Count == 37,
     "7-lane one-way / divided 8-lane cross has seven movements and 37 redistributed paths (native U-turns are preserved separately)");
 ValidateJunction(mixedSevenFour);
 Console.WriteLine("PASS road Apply provenance: temporary-to-permanent children without DataTemp, in-place remaps, unknown/manual children, no cross-node/transitive authorization; 7-lane one-way / divided 8-lane 37-path redistribution regression.");
+
+void CheckSharedThrough(MovementSpec[] specs)
+{
+    var plan = JunctionPlan.Build(specs);
+    foreach (var group in specs.Select((m,i)=>(Spec:m,Index:i)).GroupBy(x=>x.Spec.Source))
+    {
+        double nearest = group.Min(x=>Math.Abs(x.Spec.Angle));
+        var throughs = group.Where(x=>Math.Abs(x.Spec.Angle)==nearest).ToArray();
+        if (throughs.Length != 1) continue;
+        int through = throughs[0].Index;
+        var routes = plan.Where(p=>p.Movement==through).ToArray();
+        var others = plan.Where(p=>p.Movement!=through && specs[p.Movement].Source==group.Key)
+            .Select(p=>p.Source).ToHashSet();
+        var lanes = routes.Select(p=>p.Source).Distinct().ToArray();
+        var shared = lanes.Where(others.Contains).ToArray();
+        var exclusive = lanes.Where(x=>!others.Contains(x)).ToArray();
+        if(shared.Length==0 || exclusive.Length==0) continue;
+        Check(shared.All(l=>routes.Count(p=>p.Source==l)==1), "shared through lanes have exactly one through connection when exclusive through lanes exist");
+        var counts = exclusive.Select(l=>routes.Count(p=>p.Source==l)).ToArray();
+        Check(counts.Max()-counts.Min()<=1,"remaining through destinations distributed evenly among through-only lanes");
+        Check(routes.Select(p=>p.Target).Distinct().Count()==specs[through].TargetLanes,"every through destination still reachable");
+    }
+}
+int sharedThroughCases=0;
+for(int n=1;n<=7;n++)
+for(int straight=1;straight<=7;straight++)
+for(int side=1;side<=7;side++)
+foreach(bool fractional in new[]{false,true})
+foreach(double angle in new[]{Math.PI/2,-Math.PI/2})
+{
+    var two=new[]{new MovementSpec(0,1,n,straight,0,fractional),new MovementSpec(0,2,n,side,angle,fractional)};
+    CheckSharedThrough(two); ValidateJunction(two); sharedThroughCases++;
+    for(int opposite=1;opposite<=7;opposite++)
+    {
+        var three=two.Concat(new[]{new MovementSpec(0,3,n,opposite,-angle,fractional)}).ToArray();
+        CheckSharedThrough(three); ValidateJunction(three); sharedThroughCases++;
+    }
+}
+var sharedSevenSpec=new[]{new MovementSpec(0,1,7,4,Math.PI/2),new MovementSpec(0,2,7,7,0),new MovementSpec(0,3,7,4,-Math.PI/2)};
+var sharedSeven=JunctionPlan.Build(sharedSevenSpec);
+Check(sharedSeven.Where(p=>p.Movement==1).GroupBy(p=>p.Source).Select(g=>g.Count()).SequenceEqual(new[]{1,2,2,1,1}),
+    "screenshot 7->7/4/4 through fanout becomes 1,2,2,1,1 across its five through lanes");
+Check(sharedSeven.Count(p=>p.Source==1)==3 && sharedSeven.Count(p=>p.Source==2)==2,
+    "highlighted shared lane loses one of four paths to the next lane on its right");
+// With no through-only lane, complete target coverage takes priority over the
+// preference for a single through path. Do not strand wide destination lanes.
+var allShared=new[]{new MovementSpec(0,1,2,7,Math.PI/2),new MovementSpec(0,2,2,7,0),new MovementSpec(0,3,2,7,-Math.PI/2)};
+ValidateJunction(allShared);
+Check(JunctionPlan.Build(allShared).Count(p=>p.Movement==1)==7,"all-shared fallback retains every destination");
+Console.WriteLine($"PASS {sharedThroughCases} shared-through fanout layouts: one through path on shared lanes, balanced exclusive fanout, full target coverage, mirrors, receiving caps and no-exclusive fallback; screenshot four-path overload reduced.");
