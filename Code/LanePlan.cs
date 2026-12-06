@@ -17,7 +17,12 @@ public static class LanePlan
         if (sources < 1 || targets < 1 || sources > MaxLanes || targets > MaxLanes) throw new ArgumentOutOfRangeException();
         int count = Math.Max(sources, targets);
         var result = new List<LanePair>(count);
-        for (int i = 0; i < count; i++) result.Add(new LanePair(i * sources / count, i * targets / count));
+        for (int i = 0; i < count; i++) result.Add(PairAt(i, sources, targets, count));
         return result;
     }
+
+    // Callers with validated lane counts can stream pairs without a temporary
+    // List. Ordering is monotone, so repeated targets are always adjacent.
+    internal static LanePair PairAt(int index, int sources, int targets, int count) =>
+        new LanePair(index * sources / count, index * targets / count);
 }

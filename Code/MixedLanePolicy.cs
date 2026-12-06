@@ -3,8 +3,6 @@ using Game.Prefabs;
 
 namespace AutoLaneBalance;
 
-public enum LaneKind { General, Bus, Bicycle, Preserved }
-
 public static class MixedLanePolicy
 {
     public static LaneKind Classify(LaneFlags flags)

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace AutoLaneBalance;
 
@@ -36,49 +35,92 @@ public static class JunctionPlan
     public static List<LaneAssignment> Build(IReadOnlyList<MovementSpec> movements)
     {
         if (movements == null) throw new ArgumentNullException(nameof(movements));
-        var ids = Enumerable.Range(0, movements.Count).ToArray();
-        var keys = new HashSet<(int, int)>();
-        foreach (var m in movements)
+        int count = movements.Count;
+        var ids = new int[count];
+        for (int i = 0; i < count; i++)
         {
+            ids[i] = i;
+            var m = movements[i];
             if (m.SourceLanes < 1 || m.TargetLanes < 1 || m.SourceLanes > LanePlan.MaxLanes || m.TargetLanes > LanePlan.MaxLanes ||
-                double.IsNaN(m.Angle) || double.IsInfinity(m.Angle) || Math.Abs(m.Angle) > Math.PI || !keys.Add((m.Source, m.Target)))
-                throw new ArgumentException("Invalid or duplicate movement.", nameof(movements));
-        }
-        var sourceBands = new Band[movements.Count];
-        foreach (var group in ids.GroupBy(i => movements[i].Source))
-        {
-            int lanes = movements[group.First()].SourceLanes;
-            if (group.Any(i => movements[i].SourceLanes != lanes)) throw new ArgumentException("Inconsistent source lane count.");
-            Allocate(group.ToArray(), lanes, movements, sourceBands);
-        }
-        foreach (var group in ids.GroupBy(i => movements[i].Target))
-        {
-            int lanes = movements[group.First()].TargetLanes;
-            if (group.Any(i => movements[i].TargetLanes != lanes)) throw new ArgumentException("Inconsistent target lane count.");
-        }
-
-        var result = new List<LaneAssignment>();
-        // Each movement must reach the WHOLE destination road. Source lanes
-        // keep directional roles; destination lanes are not reserved per stream.
-        // Unsafe only marks an extra merge within the same movement.
-        foreach (int i in ids.OrderBy(i => Math.Abs(movements[i].Angle)).ThenBy(i => movements[i].Source).ThenBy(i => movements[i].Target))
-        {
-            var a = sourceBands[i];
-            var occupiedTargets = new HashSet<int>();
-            foreach (var pair in LanePlan.Build(a.Count, movements[i].TargetLanes))
+                double.IsNaN(m.Angle) || double.IsInfinity(m.Angle) || Math.Abs(m.Angle) > Math.PI)
+                throw new ArgumentException("Invalid movement.", nameof(movements));
+            // Supported junctions have at most twelve movements. Comparing
+            // this short list avoids hash maps and grouping iterator objects.
+            for (int j = 0; j < i; j++)
             {
-                int target = pair.Target;
-                bool merge = !occupiedTargets.Add(target);
-                result.Add(new LaneAssignment(i, a.Start + pair.Source, target, merge));
+                var other = movements[j];
+                if (m.Source == other.Source)
+                {
+                    if (m.Target == other.Target) throw new ArgumentException("Duplicate movement.", nameof(movements));
+                    if (m.SourceLanes != other.SourceLanes) throw new ArgumentException("Inconsistent source lane count.");
+                }
+                if (m.Target == other.Target && m.TargetLanes != other.TargetLanes)
+                    throw new ArgumentException("Inconsistent target lane count.");
+            }
+        }
+        var sourceBands = new Band[count];
+        for (int i = 0; i < count; i++)
+        {
+            int source = movements[i].Source;
+            bool processed = false;
+            for (int j = 0; j < i; j++)
+                if (movements[j].Source == source) { processed = true; break; }
+            if (processed) continue;
+            int size = 0;
+            for (int j = i; j < count; j++) if (movements[j].Source == source) size++;
+            var group = new int[size];
+            for (int j = i, index = 0; j < count; j++) if (movements[j].Source == source) group[index++] = j;
+            Allocate(group, movements[i].SourceLanes, movements, sourceBands);
+        }
+        Sort(ids, (a, b) => ComparePriority(movements[a], movements[b]));
+        int capacity = 0;
+        for (int i = 0; i < count; i++) capacity += Math.Max(sourceBands[i].Count, movements[i].TargetLanes);
+        var result = new List<LaneAssignment>(capacity);
+        foreach (int i in ids)
+        {
+            var band = sourceBands[i];
+            int targets = movements[i].TargetLanes;
+            int pairs = Math.Max(band.Count, targets), previousTarget = -1;
+            for (int j = 0; j < pairs; j++)
+            {
+                var pair = LanePlan.PairAt(j, band.Count, targets, pairs);
+                result.Add(new LaneAssignment(i, band.Start + pair.Source, pair.Target, pair.Target == previousTarget));
+                previousTarget = pair.Target;
             }
         }
         return result;
     }
 
+    private static int ComparePriority(MovementSpec a, MovementSpec b)
+    {
+        int value = Math.Abs(a.Angle).CompareTo(Math.Abs(b.Angle));
+        if (value == 0) value = a.Source.CompareTo(b.Source);
+        if (value == 0) value = a.Target.CompareTo(b.Target);
+        return value;
+    }
+
+    // Stable insertion sort is sufficient for these tiny groups, and preserves
+    // the original LINQ tie order without allocating sorted enumerables.
+    private static void Sort(int[] values, Comparison<int> compare)
+    {
+        for (int i = 1; i < values.Length; i++)
+        {
+            int value = values[i], j = i - 1;
+            while (j >= 0 && compare(value, values[j]) < 0) { values[j + 1] = values[j]; j--; }
+            values[j + 1] = value;
+        }
+    }
+
     private static void Allocate(int[] group, int lanes, IReadOnlyList<MovementSpec> movements, Band[] bands)
     {
         // Both road sides are ordered left-to-right in their driving direction.
-        var ordered = group.OrderByDescending(i => movements[i].Angle).ThenBy(i => movements[i].Source).ThenBy(i => movements[i].Target).ToArray();
+        var ordered = group;
+        Sort(ordered, (a, b) => {
+            int value = movements[b].Angle.CompareTo(movements[a].Angle);
+            if (value == 0) value = movements[a].Source.CompareTo(movements[b].Source);
+            if (value == 0) value = movements[a].Target.CompareTo(movements[b].Target);
+            return value;
+        });
         if (lanes < group.Length)
         {
             // Narrow roads must share a lane to preserve every allowed movement.
@@ -86,11 +128,13 @@ public static class JunctionPlan
             ShareDirections(ordered, lanes, movements, bands);
             return;
         }
-        int totalTargets = group.Sum(i => movements[i].TargetLanes);
+        int totalTargets = 0;
+        foreach (int i in group) totalTargets += movements[i].TargetLanes;
         bool overloaded = totalTargets < lanes;
         int rounds = overloaded ? lanes / totalTargets : 0;
         var counts = new int[ordered.Length];
         var limits = new int[ordered.Length];
+        int allocated = 0;
         for (int j = 0; j < ordered.Length; j++)
         {
             int capacity = movements[ordered[j]].TargetLanes;
@@ -98,10 +142,12 @@ public static class JunctionPlan
             // same whole number of sources first, then at most one extra.
             counts[j] = overloaded ? rounds * capacity : 1;
             limits[j] = overloaded ? (rounds + 1) * capacity : capacity;
+            allocated += counts[j];
         }
-        var priority = Enumerable.Range(0, ordered.Length).OrderBy(j => Math.Abs(movements[ordered[j]].Angle))
-            .ThenBy(j => movements[ordered[j]].Source).ThenBy(j => movements[ordered[j]].Target).ToArray();
-        int remaining = lanes - counts.Sum();
+        var priority = new int[ordered.Length];
+        for (int j = 0; j < priority.Length; j++) priority[j] = j;
+        Sort(priority, (a, b) => ComparePriority(movements[ordered[a]], movements[ordered[b]]));
+        int remaining = lanes - allocated;
         while (remaining > 0)
         {
             if (overloaded)
@@ -135,7 +181,7 @@ public static class JunctionPlan
         {
             int half = (lanes + 1) / 2;
             if (movements[ordered[0]].ShareFractional && lanes % 2 == 1 &&
-                ordered.All(i => movements[i].TargetLanes >= half))
+                movements[ordered[0]].TargetLanes >= half && movements[ordered[1]].TargetLanes >= half)
             {
                 bands[ordered[0]] = new Band(0, half);
                 bands[ordered[1]] = new Band(lanes - half, half);

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Code/LanePlan.cs" Link="LanePlan.cs" />
+    <Compile Include="../Code/JunctionPlan.cs" Link="JunctionPlan.cs" />
+    <Compile Include="../Code/PublicRoadPlan.cs" Link="PublicRoadPlan.cs" />
+    <Compile Include="../Code/LaneKind.cs" Link="LaneKind.cs" />
+  </ItemGroup>
+</Project>
