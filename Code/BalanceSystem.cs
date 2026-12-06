@@ -22,7 +22,7 @@ namespace AutoLaneBalance;
 
 public partial class BalanceSystem : GameSystemBase
 {
-    private const int AlgorithmVersion = 5;
+    private const int AlgorithmVersion = 6;
     private EntityQuery allNodes;
     private Entity lastTrafficSelection;
     private EntityQuery actionOverlay;
@@ -396,16 +396,24 @@ public partial class BalanceSystem : GameSystemBase
                 method = methods, isUnsafe = unsafeConnection
             };
             AddConnection(originalPlan, source, original);
-            if (sourceEdge == targetEdge || !MixedLanePolicy.CanBalance(source.Kind, target.Kind, methods))
+            PathMethod redistributed = sourceEdge == targetEdge ? 0 :
+                MixedLanePolicy.RedistributedMethods(source.Kind, target.Kind, methods);
+            PathMethod fixedMethods = methods & ~redistributed;
+            if (fixedMethods != 0)
             {
-                AddConnection(plan, source, original);
-                preserved.Add(original);
-                continue;
+                // A shared Road|Track connection contains two independent uses.
+                // Keep only its fixed methods here; redistribute its road use
+                // along with the other lanes, then merge equal endpoints below.
+                var fixedConnection = original;
+                fixedConnection.method = fixedMethods;
+                AddConnection(plan, source, fixedConnection);
+                preserved.Add(fixedConnection);
             }
+            if (redistributed == 0) continue;
             var key = (source.Kind, sourceEdge, targetEdge);
             if (!movements.TryGetValue(key, out var movement))
                 movements.Add(key, movement = new Movement { Source = sourceEdge, Target = targetEdge, Kind = source.Kind });
-            movement.Methods |= methods;
+            movement.Methods |= redistributed;
         }
 
         foreach (LaneKind kind in new[] { LaneKind.General, LaneKind.Bus, LaneKind.Bicycle })
@@ -460,7 +468,7 @@ public partial class BalanceSystem : GameSystemBase
         if (proposed.SetEquals(ConnectionSet(originalPlan))) return Reject("already-balanced", node.ToString());
         if (Protected(node)) return Reject("protected-before-commit", node.ToString());
         Commit(node, plan);
-        if (applied < 8) Mod.Log.Info($"Balanced {node}: connections={proposed.Count}, generalMovements={movements.Values.Count(x => x.Kind == LaneKind.General)}, busMovements={movements.Values.Count(x => x.Kind == LaneKind.Bus)}, bikeMovements={movements.Values.Count(x => x.Kind == LaneKind.Bicycle)}. Rail and mode transitions preserved.");
+        Mod.Log.Info($"Balanced {node}: connections={proposed.Count}, generalMovements={movements.Values.Count(x => x.Kind == LaneKind.General)}, busMovements={movements.Values.Count(x => x.Kind == LaneKind.Bus)}, bikeMovements={movements.Values.Count(x => x.Kind == LaneKind.Bicycle)}. Rail and mode transitions preserved.");
         return true;
     }
 
