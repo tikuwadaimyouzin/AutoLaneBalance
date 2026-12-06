@@ -5,7 +5,7 @@
 **公開済みMod：[Auto lane balance（170969）](https://mods.paradoxplaza.com/mods/170969/Windows)。現在は初回公開済みなので、更新には後半の「次回、新しいバージョンを公開するとき」を使ってください。ModIdは設定済みです。**
 **公開設定・サムネイル・スクリーンショット2枚・Trafficの依存関係は設定済みです。XMLへの追記は不要です。**
 
-公開名は **Auto lane balance [ALPHA]**、公開設定のバージョンは **0.5.5**、依存Modは **Traffic 0.2.14** です。
+公開名は **Auto lane balance [ALPHA]**、公開設定のバージョンは **0.5.6**、依存Modは **Traffic 0.2.14** です。
 初回公開の項目は新規Modを作成する場合の参考です。公開済みAutoLaneBalanceの更新でPublishを再実行しないでください。コマンドはPowerShellへ貼り付けます。
 
 ## 初回公開
@@ -51,7 +51,7 @@ Set-Location 'G:\CS2mod\AutoLaneBalance\Code'
 ### 4. 公開ページを確認してMod IDを保存する
 
 [Paradox Mods](https://mods.paradoxplaza.com/games/cities_skylines_2)で、自分のアカウントの公開Modを開きます。
-サムネイル・バージョン0.5.5・スクリーンショット2枚・Trafficの依存関係・GitHubリンクが正しいことを確認します。
+サムネイル・今回公開するバージョン・スクリーンショット2枚・Trafficの依存関係・GitHubリンクが正しいことを確認します。
 
 次に `G:\CS2mod\AutoLaneBalance\Code\Properties\PublishConfiguration.xml` をテキストエディターで開き、`<Publish>` の直下へ次の1行を追加します。`123456`は手順3で表示された実際の数字に置き換えます。
 

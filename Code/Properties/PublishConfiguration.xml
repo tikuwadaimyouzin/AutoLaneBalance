@@ -52,11 +52,13 @@ To let AutoLaneBalance control an intersection again, use **Reset to vanilla** i
 
 Connections are stored using Traffic's save data. **Disabling or removing AutoLaneBalance does not immediately restore vanilla connections.**
 
-To restore vanilla connections at an intersection:
+To restore unchanged automatic connections across the city:
 
 1. Disable automatic balancing in AutoLaneBalance's settings.
-2. Use Traffic's **Reset to vanilla** at that intersection.
+2. Click **Restore vanilla connections**. Only connections still matching their automatic snapshot are restored; manual edits and unknown settings are preserved.
 3. Save the city if you want to keep the restored state.
+
+The button is disabled while automatic balancing is enabled. After one click, it stays disabled until you restart the game, reload a city, or enable automatic balancing again. Restoration processes a fixed list once, in small batches, without retries. Traffic's **Reset to vanilla** is still available for individual intersections.
 
 Untouched automatic layouts can be updated by later AutoLaneBalance versions. Manually edited layouts remain protected.
 
@@ -111,7 +113,9 @@ In the Cities: Skylines II local user data folder, include these logs:
 
 既存の手動接続、意図的な **Remove all connections**、由来を確認できない設定は上書きしません。自動配分へ戻したい場合は、自動配分を有効にしたままTrafficの **Reset to vanilla** を使ってください。
 
-**Modを無効化・削除しただけでは、接続はすぐにバニラへ戻りません。** 接続はTrafficのセーブデータとして残ります。バニラへ戻す場合は「AutoLaneBalanceの自動配分を無効化 → 対象交差点でReset to vanilla → 必要に応じてセーブ」の順です。
+**Modを無効化・削除しただけでは、接続はすぐにバニラへ戻りません。** 接続はTrafficのセーブデータとして残ります。まとめて戻す場合は「AutoLaneBalanceの自動配分を無効化 → 設定の **Vanillaに戻す** → 必要に応じてセーブ」の順です。自動配分の記録と一致する未編集の接続だけを戻し、手動変更や由来が確認できない設定は保護します。
+
+ボタンは自動配分が有効な間は押せません。一度押すと、ゲームの再起動・都市の再読み込み・自動配分の再有効化までグレーアウトします。対象は押した時点で確定し、少数ずつ1回だけ処理します。自動再試行は行いません。個別の交差点はTrafficの **Reset to vanilla** でも戻せます。
 
 ### 対象外・制限と不具合報告
 
@@ -120,7 +124,7 @@ In the Cities: Skylines II local user data folder, include these logs:
 車線数と通行可能な方向による静的な配分です。実交通量に応じた最適化、信号制御、車が常に均等に全車線を使うことまでは扱いません。
 
 不具合は[GitHub Issues](https://github.com/tikuwadaimyouzin/AutoLaneBalance/issues)へ、道路名・車線数・再現手順・接続画面のスクリーンショットを添えて報告してください。詳細ログを有効にして再現し、ゲームデータフォルダー内の `Logs/AutoLaneBalance.log`、`Logs/Traffic.Mod.log`、`Player.log` を添付すると調査に役立ちます。</LongDescription>
-  <ModVersion Value="0.5.5" />
+  <ModVersion Value="0.5.6" />
   <GameVersion Value="1.7.*" />
   <Thumbnail Value="Properties/Thumbnail.png" />
   <Screenshot Value="Properties/Screenshots/OneWay-Intersection.jpg" />
@@ -129,12 +133,10 @@ In the Cities: Skylines II local user data folder, include these logs:
   <!-- Paradox Mods revision 30 is Traffic 0.2.14; Version is the distribution revision, not the display version. -->
   <Dependency Id="80095" DisplayName="Traffic" Version="30" />
   <ExternalLink Type="github" Url="https://github.com/tikuwadaimyouzin/AutoLaneBalance" />
-  <ChangeLog>## 0.5.5
-- Dedicated left-turn lanes between two-way roads with at least three incoming lanes; one- and two-lane approaches retain sharing.
-- Reduce through connections on shared turn/through lanes to one when through-only lanes can serve the remaining destinations.
-- Fix automatic regeneration after road splitting, replacement, demolition and rebuilding.
-- Preserve manual settings, full destination coverage, bus connections and tram paths.
-- Add screenshots showing automatic lane distribution.
-- Mark the release as ALPHA and add detailed English/Japanese usage, requirements and limitations.
-- Correct the Traffic dependency to Paradox Mods revision 30 (Traffic 0.2.14).</ChangeLog>
+  <ChangeLog>## 0.5.6
+- Add a settings button to restore unchanged automatic lane connections to vanilla while automatic balancing is disabled.
+- Preserve manually edited, unknown and intentionally removed connections.
+- Process a fixed candidate snapshot once in bounded batches, without retries or rescanning.
+- Keep the button disabled after use until a city reload, game restart or re-enabling automatic balancing.
+- Translate the new control into all twelve supported languages.</ChangeLog>
 </Publish>
