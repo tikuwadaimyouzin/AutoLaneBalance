@@ -258,7 +258,7 @@ MovementSpec[] MixedCross(int[] incoming, int[] outgoing, int absent = -1)
         if (source == target || source == absent || target == absent || incoming[source] == 0 || outgoing[target] == 0) continue;
         var a = inward[source]; var b = outward[target];
         result.Add(new MovementSpec(source,target,incoming[source],outgoing[target],
-            JunctionPlan.TurnAngle(a.X,a.Z,b.X,b.Z), outgoing[source] > 0));
+            JunctionPlan.TurnAngle(a.X,a.Z,b.X,b.Z), outgoing[source] > 0 || incoming[source] == 3));
     }
     return result.ToArray();
 }
@@ -286,7 +286,7 @@ for (int absent = -1; absent < 4; absent++)
         // Exercise the production motor-road planner too, not just its helper.
         var publicSpecs = specs.Select(m => new PublicRoadMovement(m.Source,m.Target,m.Angle,
             Enumerable.Repeat(LaneKind.General,m.SourceLanes).ToArray(),
-            Enumerable.Repeat(LaneKind.General,m.TargetLanes).ToArray(), m.SourceTwoWay)).ToArray();
+            Enumerable.Repeat(LaneKind.General,m.TargetLanes).ToArray(), m.ShareFractional)).ToArray();
         var actual = PublicRoadPlan.Build(publicSpecs);
         var expected = JunctionPlan.Build(specs);
         Check(actual.Select(p => (p.Movement,p.Source,p.Target,p.Unsafe)).ToHashSet().SetEquals(
@@ -364,7 +364,7 @@ Check(oneWaySource.GroupBy(p => p.Source).All(g => g.Select(p => p.Movement).Dis
 var twoWayRoles = Enumerable.Range(0,3).Select(lane => scopedPlan.Where(p => p.Source == lane && p.Movement >= 2)
     .Select(p => p.Movement == 3 ? 1 : 2).Distinct().Aggregate(0,(a,b) => a | b)).ToArray();
 Check(twoWayRoles.SequenceEqual(new[]{1,3,2}), "only two-way approach gets straight / straight+right / right");
-foreach (int lanes in new[]{3,5,7})
+foreach (int lanes in new[]{5,7})
 {
     var oneWay = JunctionPlan.Build(new[] { new MovementSpec(0,1,lanes,7,0,false), new MovementSpec(0,2,lanes,7,-Math.PI/2,false) });
     Check(DirectionSources(oneWay,0) == (lanes+1)/2 && DirectionSources(oneWay,1) == lanes/2,
@@ -373,6 +373,25 @@ foreach (int lanes in new[]{3,5,7})
         "no new fractional sharing for any one-way source");
 }
 Console.WriteLine("PASS scope isolation: adjacent one-way source unchanged, only ordinary two-way source shares fractional lane; bus/cycle presets default to no new fractional sharing.");
+
+// Exact 7/3 one-way crossing from the log: 7-side caps left at 3;
+// 3-side is S / S+right / right even though the approach itself is one-way.
+var sevenThreeSpec = Cross(7,3,7,3).Select(m => new MovementSpec(m.Source,m.Target,m.SourceLanes,m.TargetLanes,m.Angle,m.SourceLanes == 3)).ToArray();
+var sevenThree = JunctionPlan.Build(sevenThreeSpec);
+Check(DirectionSources(sevenThree,0) == 4 && DirectionSources(sevenThree,1) == 3,
+    "seven-lane straight 4 / left 3, never left 4 into a three-lane receiver");
+var narrowRoles = Enumerable.Range(0,3).Select(lane => sevenThree.Where(p => p.Source == lane && p.Movement >= 2)
+    .Select(p => p.Movement == 3 ? 1 : 2).Distinct().Aggregate(0,(a,b) => a | b)).ToArray();
+Check(narrowRoles.SequenceEqual(new[]{1,3,2}), "one-way three-lane approach is S / S+right / right");
+ValidateJunction(sevenThreeSpec);
+Check(!ApproachDirectionPolicy.Include(CarLaneFlags.Forbidden | CarLaneFlags.TurnLeft), "forbidden turn cannot contribute an arrow");
+Check(!ApproachDirectionPolicy.Include(CarLaneFlags.Unsafe | CarLaneFlags.TurnLeft), "auxiliary turn cannot contribute an arrow");
+var preservedFlags = CarLaneFlags.PublicOnly | CarLaneFlags.TrafficLights | CarLaneFlags.Stop | CarLaneFlags.Highway;
+Check(ApproachDirectionPolicy.Replace(preservedFlags | CarLaneFlags.TurnLeft, CarLaneFlags.Forward) == (preservedFlags | CarLaneFlags.Forward),
+    "arrow correction removes stale left turn while preserving restrictions, signs and signals");
+Check(ApproachDirectionPolicy.Replace(CarLaneFlags.Forward, CarLaneFlags.Forward | CarLaneFlags.TurnRight) == (CarLaneFlags.Forward | CarLaneFlags.TurnRight),
+    "shared straight/right arrow reflects permitted node paths");
+Console.WriteLine("PASS exact one-way 7/3 scope and approach direction flags: left capped at 3, three-lane S/S+R/R, no forbidden arrows or unrelated flag changes.");
 
 var road = Game.Pathfind.PathMethod.Road;
 var bike = Game.Pathfind.PathMethod.Bicycle;

@@ -9,9 +9,9 @@ public readonly struct MovementSpec
     public readonly int Source, Target, SourceLanes, TargetLanes;
     // Positive = left, zero = straight, negative = right, in radians.
     public readonly double Angle;
-    public readonly bool SourceTwoWay;
-    public MovementSpec(int source, int target, int sourceLanes, int targetLanes, double angle, bool sourceTwoWay = false)
-    { Source = source; Target = target; SourceLanes = sourceLanes; TargetLanes = targetLanes; Angle = angle; SourceTwoWay = sourceTwoWay; }
+    public readonly bool ShareFractional;
+    public MovementSpec(int source, int target, int sourceLanes, int targetLanes, double angle, bool shareFractional = false)
+    { Source = source; Target = target; SourceLanes = sourceLanes; TargetLanes = targetLanes; Angle = angle; ShareFractional = shareFractional; }
 }
 
 public readonly struct LaneAssignment
@@ -120,9 +120,9 @@ public static class JunctionPlan
     {
         if (ordered.Length == 2)
         {
-            // Fractional sharing was requested for ordinary two-way roads.
-            // One-way approaches keep their existing capacity-aware allocation.
-            if (!movements[ordered[0]].SourceTwoWay) return;
+            // The road adapter opts in the requested approach only:
+            // ordinary two-way roads and three-lane motor-road approaches.
+            if (!movements[ordered[0]].ShareFractional) return;
             // An odd lane count divides into half lanes (3 -> 1.5/1.5).
             // Share the middle source instead of rounding one direction down.
             int half = (lanes + 1) / 2;

@@ -22,7 +22,7 @@ namespace AutoLaneBalance;
 
 public partial class BalanceSystem : GameSystemBase
 {
-    private const int AlgorithmVersion = 12;
+    private const int AlgorithmVersion = 13;
     private EntityQuery allNodes;
     private Entity lastTrafficSelection;
     private EntityQuery actionOverlay;
@@ -442,10 +442,11 @@ public partial class BalanceSystem : GameSystemBase
             motorSpecs.Add(new PublicRoadMovement(edges.IndexOf(key.Item1), edges.IndexOf(key.Item2),
                 JunctionPlan.TurnAngle(incoming.x, incoming.y, outgoing.x, outgoing.y),
                 from.Select(x => x.Kind).ToArray(), to.Select(x => x.Kind).ToArray(),
-                from.Any(x => x.Kind == LaneKind.General) &&
-                motorTargets.TryGetValue(key.Item1, out var opposite) && opposite.Any(x => x.Kind == LaneKind.General)));
+                from.Count == 3 || (from.Any(x => x.Kind == LaneKind.General) &&
+                motorTargets.TryGetValue(key.Item1, out var opposite) && opposite.Any(x => x.Kind == LaneKind.General))));
         }
-        foreach (var pair in PublicRoadPlan.Build(motorSpecs))
+        var motorPlan = PublicRoadPlan.Build(motorSpecs);
+        foreach (var pair in motorPlan)
         {
             var key = motorKeys[pair.Movement];
             var a = motorSources[key.Item1][pair.Source]; var b = motorTargets[key.Item2][pair.Target];
@@ -510,6 +511,14 @@ public partial class BalanceSystem : GameSystemBase
         if (proposed.SetEquals(ConnectionSet(originalPlan))) return Reject("already-balanced", node.ToString());
         if (Protected(node)) return Reject("protected-before-commit", node.ToString());
         Commit(node, plan);
+        for (int i = 0; i < motorSpecs.Count; i++)
+        {
+            int movement = i;
+            var key = motorKeys[i]; var spec = motorSpecs[i];
+            var assigned = motorPlan.Where(p => p.Movement == movement).Select(p => p.Source).Distinct()
+                .Select(index => motorSources[key.Item1][index].Lane).ToArray();
+            Mod.Log.Info($"Lane allocation {node}: source={key.Item1}, target={key.Item2}, angle={spec.Angle * 180 / Math.PI:F1}, width={spec.Sources.Length}->{spec.Targets.Length}, assigned={assigned.Length}, sourceLanes=[{string.Join(",", assigned)}].");
+        }
         Mod.Log.Info($"Balanced {node}: connections={proposed.Count}, roadMovements={motorMovements.Count}, busSources={motorSources.Values.Sum(lanes => lanes.Count(x => x.Kind == LaneKind.Bus))}, bikeMovements={movements.Values.Count(x => x.Kind == LaneKind.Bicycle)}. Rail and mode transitions preserved.");
         return true;
     }
