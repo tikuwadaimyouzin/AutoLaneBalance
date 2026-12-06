@@ -19,9 +19,9 @@ public sealed class Options : ModSetting
         {
             { settings.GetSettingsLocaleID(), "Auto lane balance" },
             { settings.GetOptionTabLocaleID("Main"), "設定 / Settings" },
-            { settings.GetOptionGroupLocaleID("Automatic"), "一方通行の車線接続 / One-way connections" },
+            { settings.GetOptionGroupLocaleID("Automatic"), "交差点の車線接続 / Junction connections" },
             { settings.GetOptionLabelLocaleID(nameof(Enabled)), "自動分散を有効化 / Enable automatic balancing" },
-            { settings.GetOptionDescLocaleID(nameof(Enabled)), "通常の一方通行交差点のみ。既存のTraffic接続は変更しません。 / Only plain one-way intersections without custom connections are changed." },
+            { settings.GetOptionDescLocaleID(nameof(Enabled)), "一方通行・双方向道路とその混在交差点に適用します。既存の手動接続は保護します。 / Balance one-way, two-way and mixed intersections. Existing manual connections are protected." },
             { settings.GetOptionLabelLocaleID(nameof(ScanExisting)), "既存交差点を再走査 / Scan existing intersections" },
             { settings.GetOptionDescLocaleID(nameof(ScanExisting)), "有効化中のみ実行。Logs/AutoLaneBalance.logに結果を記録します。 / Requires enabled; results are in the mod log." }
         };

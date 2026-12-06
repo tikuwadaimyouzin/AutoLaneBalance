@@ -5,7 +5,6 @@
     <GameManagedPath Condition="'$(GameManagedPath)' == ''">$([System.Environment]::GetEnvironmentVariable('CSII_MANAGEDPATH', 'EnvironmentVariableTarget.User'))</GameManagedPath>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Code/RoadEligibility.cs" Link="RoadEligibility.cs" />
     <Compile Include="../Code/MixedLanePolicy.cs" Link="MixedLanePolicy.cs" />
     <Compile Include="../Code/PublicRoadPlan.cs" Link="PublicRoadPlan.cs" />
     <Compile Include="../Code/ResetRebalanceGate.cs" Link="ResetRebalanceGate.cs" />

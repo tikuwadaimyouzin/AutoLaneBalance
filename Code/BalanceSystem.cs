@@ -580,10 +580,9 @@ public partial class BalanceSystem : GameSystemBase
                 Order = math.dot(position.xz - center.xz, math.normalize(right)), Kind = kind, Methods = methods });
         }
         if (ends.Count != expected || ends.Count > LanePlan.MaxLanes) return Reject("endpoint-count-mismatch", $"{edge}, found={ends.Count}, expected={expected}");
-        int incomingGeneral = ends.Count(x => x.Kind == LaneKind.General && x.Incoming);
-        int outgoingGeneral = ends.Count(x => x.Kind == LaneKind.General && !x.Incoming);
-        if (incomingGeneral + outgoingGeneral > 0 && !RoadEligibility.IsOneWay(incomingGeneral, outgoingGeneral))
-            return Reject("mixed-general-directions", edge.ToString());
+        // A normal two-way ROAD contains distinct incoming and outgoing lanes.
+        // Keep both: the planner groups each direction independently. A single
+        // lane marked Twoway is a different case and remains excluded above.
         return true;
     }
 
