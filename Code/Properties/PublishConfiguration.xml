@@ -58,8 +58,6 @@ To restore unchanged automatic connections across the city:
 2. Click **Restore vanilla connections**. Only connections still matching their automatic snapshot are restored; manual edits and unknown settings are preserved.
 3. Save the city if you want to keep the restored state.
 
-The button is disabled while automatic balancing is enabled. After one click, it stays disabled until you restart the game, reload a city, or enable automatic balancing again. Restoration processes a fixed list once, in small batches, without retries. Traffic's **Reset to vanilla** is still available for individual intersections.
-
 Untouched automatic layouts can be updated by later AutoLaneBalance versions. Manually edited layouts remain protected.
 
 ## Scope and limitations
@@ -114,8 +112,6 @@ In the Cities: Skylines II local user data folder, include these logs:
 既存の手動接続、意図的な **Remove all connections**、由来を確認できない設定は上書きしません。自動配分へ戻したい場合は、自動配分を有効にしたままTrafficの **Reset to vanilla** を使ってください。
 
 **Modを無効化・削除しただけでは、接続はすぐにバニラへ戻りません。** 接続はTrafficのセーブデータとして残ります。まとめて戻す場合は「AutoLaneBalanceの自動配分を無効化 → 設定の **Vanillaに戻す** → 必要に応じてセーブ」の順です。自動配分の記録と一致する未編集の接続だけを戻し、手動変更や由来が確認できない設定は保護します。
-
-ボタンは自動配分が有効な間は押せません。一度押すと、ゲームの再起動・都市の再読み込み・自動配分の再有効化までグレーアウトします。対象は押した時点で確定し、少数ずつ1回だけ処理します。自動再試行は行いません。個別の交差点はTrafficの **Reset to vanilla** でも戻せます。
 
 ### 対象外・制限と不具合報告
 
