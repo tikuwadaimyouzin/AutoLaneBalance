@@ -12,8 +12,10 @@
 
 ```powershell
 Set-Location 'G:\CS2mod\AutoLaneBalance'
-.\build.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
+
+このコマンドは起動したPowerShellだけに実行許可を適用します。PCの実行ポリシーを恒久変更せず、管理者権限も不要です。
 
 最後に「ビルドに成功しました」と表示されれば完了です。
 公開するファイルは自動で次のフォルダーへ配置されます。手動でDLLを集めたりZIPにしたりする必要はありません。
