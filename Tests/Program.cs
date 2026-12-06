@@ -34,17 +34,6 @@ foreach (var input in new[] { (0, 1), (1, 0), (LanePlan.MaxLanes + 1, 1), (1, La
 }
 Console.WriteLine($"PASS {cases} lane-count combinations and invalid inputs: coverage, ordering, balance, determinism.");
 
-// Actual endpoint directions must work for either road construction direction.
-for (int lanes = 1; lanes <= LanePlan.MaxLanes; lanes++)
-{
-    Check(RoadEligibility.IsOneWay(lanes, 0), "incoming one-way accepted");
-    Check(RoadEligibility.IsOneWay(0, lanes), "outgoing one-way accepted");
-    Check(!RoadEligibility.IsOneWay(lanes, 1), "mixed road excluded");
-}
-Check(!RoadEligibility.IsOneWay(0, 0), "empty road excluded");
-Check(!RoadEligibility.IsOneWay(-1, 0), "invalid road excluded");
-Console.WriteLine("PASS actual one-way endpoint directions, including reversed roads.");
-
 // End-to-end planner checks for a one-way crossroads: straight + left from
 // source 0, straight + right from source 1, with two shared destination roads.
 MovementSpec[] Cross(int a, int b, int c, int d) => new[] {
@@ -184,6 +173,78 @@ foreach (var widths in new[] { (7,4,7,4), (7,4,4,7), (4,7,4,7), (7,7,4,4), (4,4,
 }
 Check(stockCases == 11662, "all stock-width four-arm and T-junction combinations checked");
 Console.WriteLine($"PASS {stockCases} stock 1..7 lane junction layouts: adjacent/opposing 2-in/2-out, 1-in/3-out, 3-in/1-out, all split/merge T orientations; explicit 7/4 regressions.");
+
+// Each arm can be incoming-only, outgoing-only or an ordinary two-way
+// road with SEPARATE incoming/outgoing lane sets. The same edge ID appears
+// as source and target, but never in a newly planned U-turn to itself.
+var inward = new[] { (X:0.0,Z:-1.0), (X:-1.0,Z:0.0), (X:0.0,Z:1.0), (X:1.0,Z:0.0) };
+var outward = inward.Select(v => (X:-v.X,Z:-v.Z)).ToArray();
+MovementSpec[] MixedCross(int[] incoming, int[] outgoing, int absent = -1)
+{
+    var result = new List<MovementSpec>();
+    for (int source = 0; source < 4; source++)
+    for (int target = 0; target < 4; target++)
+    {
+        if (source == target || source == absent || target == absent || incoming[source] == 0 || outgoing[target] == 0) continue;
+        var a = inward[source]; var b = outward[target];
+        result.Add(new MovementSpec(source,target,incoming[source],outgoing[target],
+            JunctionPlan.TurnAngle(a.X,a.Z,b.X,b.Z)));
+    }
+    return result.ToArray();
+}
+int mixedLayouts = 0;
+for (int a = 1; a <= 7; a++)
+for (int b = 1; b <= 7; b++)
+for (int absent = -1; absent < 4; absent++)
+{
+    int combinations = absent == -1 ? 81 : 27;
+    for (int combination = 0; combination < combinations; combination++)
+    {
+        var incoming = new int[4]; var outgoing = new int[4];
+        int code = combination;
+        for (int edge = 0; edge < 4; edge++)
+        {
+            if (edge == absent) continue;
+            int kind = code % 3; code /= 3;
+            int width = edge % 2 == 0 ? a : b;
+            if (kind != 1) incoming[edge] = width;
+            if (kind != 0) outgoing[edge] = width;
+        }
+        var specs = MixedCross(incoming,outgoing,absent);
+        if (specs.Length == 0) continue;
+        ValidateJunction(specs);
+        // Exercise the production motor-road planner too, not just its helper.
+        var publicSpecs = specs.Select(m => new PublicRoadMovement(m.Source,m.Target,m.Angle,
+            Enumerable.Repeat(LaneKind.General,m.SourceLanes).ToArray(),
+            Enumerable.Repeat(LaneKind.General,m.TargetLanes).ToArray())).ToArray();
+        var actual = PublicRoadPlan.Build(publicSpecs);
+        var expected = JunctionPlan.Build(specs);
+        Check(actual.Select(p => (p.Movement,p.Source,p.Target,p.Unsafe)).ToHashSet().SetEquals(
+            expected.Select(p => (p.Movement,p.Source,p.Target,p.Unsafe))), "same production plan for one-way and two-way roads");
+        Check(actual.All(p => specs[p.Movement].Source != specs[p.Movement].Target), "no U-turn generated on a two-way edge");
+        mixedLayouts++;
+    }
+}
+// Screenshot: north->south 7-lane one-way, east/west each 3 lanes per direction.
+var screenshotMixed = MixedCross(new[] {7,3,0,3},new[] {0,3,7,3});
+var screenshotMixedPlan = JunctionPlan.Build(screenshotMixed);
+int SourcesFor(int source, int target) => screenshotMixedPlan.Where(p =>
+    screenshotMixed[p.Movement].Source == source && screenshotMixed[p.Movement].Target == target)
+    .Select(p => p.Source).Distinct().Count();
+Check(SourcesFor(0,2) == 3 && SourcesFor(0,1) == 2 && SourcesFor(0,3) == 2,
+    "7-lane one-way gets three straight, two left and two right source lanes");
+Check(SourcesFor(1,3) == 2 && SourcesFor(3,1) == 2, "two-way road has two straight source lanes, not one");
+foreach (int source in new[] {1,3})
+{
+    int target = source == 1 ? 3 : 1;
+    Check(screenshotMixedPlan.Where(p => screenshotMixed[p.Movement].Source == source && screenshotMixed[p.Movement].Target == target)
+        .Select(p => p.Target).Distinct().Count() == 3, "normal-road straight movement reaches all three outgoing lanes");
+}
+// Asymmetric per-direction counts, including reversed road orientations.
+foreach (var incoming in new[] { new[]{7,1,0,3}, new[]{2,7,4,1}, new[]{1,2,3,4} })
+foreach (var outgoing in new[] { new[]{0,4,6,2}, new[]{3,1,7,4}, new[]{4,3,2,1} })
+    ValidateJunction(MixedCross(incoming,outgoing));
+Console.WriteLine($"PASS {mixedLayouts} one-way/two-way four-arm and T-junction layouts: independent direction groups, all target lanes, no generated U-turn; screenshot 7+3/3, asymmetric widths.");
 
 var road = Game.Pathfind.PathMethod.Road;
 var bike = Game.Pathfind.PathMethod.Bicycle;
