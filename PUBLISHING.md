@@ -15,29 +15,28 @@
 | 公開名 | `Auto lane balance`。公開時に使う表記を確定する |
 | バージョン | `0.5.1` |
 | 対応ゲーム | `1.7.*`。公開時の実ゲームでも確認する |
-| 依存Mod | 説明文にはTrafficを記載済み。配布システム用のDependency要素は未設定 |
+| 依存Mod | Traffic（80095）・バージョン0.2.14をDependency要素に設定済み |
 | 公開Mod ID | 未設定。初回公開後に取得・保持する |
 | サムネイル | 確定画像を `Code/Properties/Thumbnail.png` に配置済み。XMLにも指定済み |
 | スクリーンショット | XMLで未指定。必要に応じて画像を用意する |
-| タグ・ソースへのリンク | XMLで未設定 |
+| タグ・ソースへのリンク | Code ModタグとGitHubリポジトリへのリンクを設定済み |
+| 変更履歴 | 初回公開用のChangeLogを設定済み |
 | ライセンス | リポジトリ直下にLICENSEファイルなし。ソースの再利用条件を明示したい場合は選定する |
 
 サムネイルは確定済みの正方形PNGを `Code/Properties/Thumbnail.png` に配置しています。スクリーンショットには適用前後の車線接続、双方向道路、バスレーンの例があると機能を伝えやすくなります。画像のサイズ・容量条件は公開時の画面でも確認してください。
 
 ## 2. 公開情報を整える
 
-`Code/Properties/PublishConfiguration.xml` の既存のPublish要素内へ、必要な項目を追記します。次は未設定項目の追記例であり、ファイル全体を置き換えるものではありません。サムネイルの指定は既に設定済みのため、重複して追加しません。
+`Code/Properties/PublishConfiguration.xml` には、サムネイル、Trafficの依存関係、Code Modタグ、GitHubリンク、初回公開用のChangeLogを設定済みです。公開前に内容を確認してください。以下は設定済み項目の抜粋です。重複して追記する必要はありません。
 
 ```xml
-<Screenshot Value="Properties/Screenshots/Before.png" />
-<Screenshot Value="Properties/Screenshots/After.png" />
 <Tag Value="Code Mod" />
 <Dependency Id="80095" DisplayName="Traffic" Version="0.2.14" />
 <ExternalLink Type="github" Url="https://github.com/tikuwadaimyouzin/AutoLaneBalance" />
-<ChangeLog>Initial public release.</ChangeLog>
+<!-- ChangeLogには初回公開用の説明を設定済み -->
 ```
 
-画像の項目は実際に用意したファイルだけ指定します。この手順では後述のとおり `Code` フォルダーから公開コマンドを実行し、画像パスもそのフォルダーを基準にします。
+スクリーンショットを追加する場合は、実在するファイルに対応したScreenshot要素だけを指定します。この手順では後述のとおり `Code` フォルダーから公開コマンドを実行し、画像パスもそのフォルダーを基準にします。
 
 Trafficを説明文に書くだけでは、配布側の依存関係指定にはなりません。公開後のページとゲーム内で、必須ModとしてTrafficが認識されていることを確認してください。現在のコードはTraffic 0.2.14を対象としているため、説明でも「最新版ならどのバージョンでも動く」とは案内しません。
 
