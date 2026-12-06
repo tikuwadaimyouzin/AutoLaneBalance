@@ -96,15 +96,28 @@ public static class JunctionPlan
             int capacity = movements[ordered[j]].TargetLanes;
             // If total capacity is insufficient, each receiving lane gets the
             // same whole number of sources first, then at most one extra.
-            counts[j] = overloaded ? rounds * capacity : Math.Min(lanes / group.Length, capacity);
+            counts[j] = overloaded ? rounds * capacity : 1;
             limits[j] = overloaded ? (rounds + 1) * capacity : capacity;
         }
         var priority = Enumerable.Range(0, ordered.Length).OrderBy(j => Math.Abs(movements[ordered[j]].Angle))
             .ThenBy(j => movements[ordered[j]].Source).ThenBy(j => movements[ordered[j]].Target).ToArray();
         int remaining = lanes - counts.Sum();
         while (remaining > 0)
+        {
+            if (overloaded)
+            {
+                foreach (int j in priority)
+                    if (remaining > 0 && counts[j] < limits[j]) { counts[j]++; remaining--; }
+                continue;
+            }
+            // Balance load per RECEIVING lane, rather than per road. A 7-lane
+            // through road and 3-lane turn should not get an almost equal share.
+            int best = -1;
             foreach (int j in priority)
-                if (remaining > 0 && counts[j] < limits[j]) { counts[j]++; remaining--; }
+                if (counts[j] < limits[j] && (best < 0 ||
+                    counts[j] * limits[best] < counts[best] * limits[j])) best = j;
+            counts[best]++; remaining--;
+        }
         int start = 0;
         for (int j = 0; j < ordered.Length; j++)
         {
@@ -120,20 +133,26 @@ public static class JunctionPlan
     {
         if (ordered.Length == 2)
         {
-            // The road adapter opts in the requested approach only:
-            // ordinary two-way roads and three-lane motor-road approaches.
-            if (!movements[ordered[0]].ShareFractional) return;
-            // An odd lane count divides into half lanes (3 -> 1.5/1.5).
-            // Share the middle source instead of rounding one direction down.
             int half = (lanes + 1) / 2;
-            if (lanes % 2 == 0 || ordered.Any(i => movements[i].TargetLanes < half)) return;
-            for (int j = 0; j < ordered.Length; j++)
+            if (movements[ordered[0]].ShareFractional && lanes % 2 == 1 &&
+                ordered.All(i => movements[i].TargetLanes >= half))
             {
-                int i = ordered[j];
-                var band = bands[i];
-                if (band.Count < half)
-                    bands[i] = new Band(j == 0 ? band.Start : band.Start - 1, half);
+                bands[ordered[0]] = new Band(0, half);
+                bands[ordered[1]] = new Band(lanes - half, half);
+                return;
             }
+            // Share the inner turn boundary when the turn destination is
+            // narrower than through traffic. This depends on receiving width,
+            // not on a hard-coded source width or one-way/two-way road type.
+            int through = Math.Abs(movements[ordered[0]].Angle) < Math.Abs(movements[ordered[1]].Angle) ? ordered[0] : ordered[1];
+            int turn = through == ordered[0] ? ordered[1] : ordered[0];
+            var s = bands[through]; var t = bands[turn];
+            int boundary = turn == ordered[0] ? t.Start + t.Count - 1 : t.Start;
+            bool adjacent = turn == ordered[0] ? boundary == s.Start - 1 : boundary == s.Start + s.Count;
+            if (movements[turn].TargetLanes < movements[through].TargetLanes &&
+                Math.Abs(movements[through].Angle) < Math.Abs(movements[turn].Angle) &&
+                adjacent && s.Count < movements[through].TargetLanes)
+                bands[through] = new Band(turn == ordered[0] ? s.Start - 1 : s.Start, s.Count + 1);
             return;
         }
         if (ordered.Length != 3) return;

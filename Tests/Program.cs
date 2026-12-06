@@ -164,8 +164,8 @@ foreach (int narrow in new[] {1,2})
 {
     var spec = new[] { new MovementSpec(0,1,7,7,0), new MovementSpec(0,2,7,narrow,-Math.PI/2) };
     var plan = JunctionPlan.Build(spec);
-    Check(DirectionSources(plan,1) == narrow && DirectionSources(plan,0) == 7-narrow,
-        "reported 7->7 straight plus 1/2-lane turn caps turning sources and reallocates the rest to straight");
+    Check(DirectionSources(plan,1) == narrow && DirectionSources(plan,0) == 7-narrow+1,
+        "reported 7->7 straight plus 1/2-lane turn caps turning sources and keeps remaining/shared sources available for straight");
     ValidateJunction(spec);
     var three = new[] { new MovementSpec(0,1,7,narrow,Math.PI/2), new MovementSpec(0,2,7,7,0),
         new MovementSpec(0,3,7,narrow,-Math.PI/2) };
@@ -378,8 +378,8 @@ Console.WriteLine("PASS scope isolation: adjacent one-way source unchanged, only
 // 3-side is S / S+right / right even though the approach itself is one-way.
 var sevenThreeSpec = Cross(7,3,7,3).Select(m => new MovementSpec(m.Source,m.Target,m.SourceLanes,m.TargetLanes,m.Angle,m.SourceLanes == 3)).ToArray();
 var sevenThree = JunctionPlan.Build(sevenThreeSpec);
-Check(DirectionSources(sevenThree,0) == 4 && DirectionSources(sevenThree,1) == 3,
-    "seven-lane straight 4 / left 3, never left 4 into a three-lane receiver");
+Check(DirectionSources(sevenThree,0) == 6 && DirectionSources(sevenThree,1) == 2,
+    "seven-lane approach has one exclusive left and one shared left/straight into a three-lane receiver");
 var narrowRoles = Enumerable.Range(0,3).Select(lane => sevenThree.Where(p => p.Source == lane && p.Movement >= 2)
     .Select(p => p.Movement == 3 ? 1 : 2).Distinct().Aggregate(0,(a,b) => a | b)).ToArray();
 Check(narrowRoles.SequenceEqual(new[]{1,3,2}), "one-way three-lane approach is S / S+right / right");
@@ -391,7 +391,77 @@ Check(ApproachDirectionPolicy.Replace(preservedFlags | CarLaneFlags.TurnLeft, Ca
     "arrow correction removes stale left turn while preserving restrictions, signs and signals");
 Check(ApproachDirectionPolicy.Replace(CarLaneFlags.Forward, CarLaneFlags.Forward | CarLaneFlags.TurnRight) == (CarLaneFlags.Forward | CarLaneFlags.TurnRight),
     "shared straight/right arrow reflects permitted node paths");
-Console.WriteLine("PASS exact one-way 7/3 scope and approach direction flags: left capped at 3, three-lane S/S+R/R, no forbidden arrows or unrelated flag changes.");
+Console.WriteLine("PASS exact one-way 7/3 scope and approach direction flags: left uses two lanes within cap 3, three-lane S/S+R/R, no forbidden arrows or unrelated flag changes.");
+
+// Compare the actual receiving direction, independent of whether the side
+// road also has opposing traffic. Same 7->3 left turn must use the same band.
+foreach (double turnAngle in new[]{Math.PI/2,-Math.PI/2})
+{
+    var pair = new[] { new MovementSpec(0,1,7,3,turnAngle), new MovementSpec(0,2,7,7,0) };
+    var triple = pair.Concat(new[]{new MovementSpec(0,3,7,3,-turnAngle)}).ToArray();
+    var pairPlan = JunctionPlan.Build(pair); var triplePlan = JunctionPlan.Build(triple);
+    var twoTurn = pairPlan.Where(p => p.Movement == 0).Select(p => p.Source).ToHashSet();
+    var threeTurn = triplePlan.Where(p => p.Movement == 0).Select(p => p.Source).ToHashSet();
+    Check(twoTurn.SetEquals(threeTurn) && twoTurn.Count == 2,
+        "one-way three-lane and two-way six-lane road have the same two turning source lanes");
+    foreach (var plan in new[]{pairPlan,triplePlan})
+    {
+        var shared = plan.Where(p => p.Movement == 1).Select(p => p.Source).ToHashSet();
+        Check(twoTurn.Count(shared.Contains) == 1, "one turn-only plus one turn/through source in both configurations");
+    }
+    ValidateJunction(pair); ValidateJunction(triple);
+    Check(DirectionSources(pairPlan,1) == 6, "absent opposite turn is available for straight traffic");
+}
+Console.WriteLine("PASS comparable 7->3 receiving directions: left/right mirrors, identical two-lane turn bands with one shared lane, equal-width one-way plans retained.");
+
+// General review: every 1..7 width pair and approach type, with road
+// direction mirrors. No endpoint must be stranded; narrow turn boundary
+// sharing is checked without assuming a particular 7-lane example.
+int reviewedPairs = 0;
+for (int source = 1; source <= 7; source++)
+for (int throughWidth = 1; throughWidth <= 7; throughWidth++)
+for (int turnWidth = 1; turnWidth <= 7; turnWidth++)
+foreach (bool fractional in new[]{false,true})
+foreach (double angle in new[]{Math.PI/2,-Math.PI/2})
+{
+    var specs = new[] { new MovementSpec(0,1,source,throughWidth,0,fractional),
+        new MovementSpec(0,2,source,turnWidth,angle,fractional) };
+    ValidateJunction(specs);
+    var plan = JunctionPlan.Build(specs);
+    // Every shared source must be exactly at the boundary of the two
+    // contiguous directional bands, never a disconnected turn in the middle.
+    var turns = plan.Where(p => p.Movement == 1).Select(p => p.Source).ToHashSet();
+    var throughs = plan.Where(p => p.Movement == 0).Select(p => p.Source).ToHashSet();
+    var shared = turns.Intersect(throughs).ToArray();
+    Check(shared.Length <= 1, "two directions share at most one boundary lane");
+    if (shared.Length == 1)
+        Check(shared[0] == (angle > 0 ? turns.Max() : turns.Min()), "shared source is inner turn lane");
+    reviewedPairs++;
+}
+// The same narrow receiving width should produce the same side-turn band
+// on wide stock approaches, whether or not an opposite side exit exists.
+for (int source = 5; source <= 7; source++)
+for (int side = 1; side <= source/2; side++)
+foreach (double angle in new[]{Math.PI/2,-Math.PI/2})
+{
+    var two = new[] { new MovementSpec(0,1,source,side,angle), new MovementSpec(0,2,source,source,0) };
+    var three = two.Concat(new[]{new MovementSpec(0,3,source,side,-angle)}).ToArray();
+    var twoPlan = JunctionPlan.Build(two); var threePlan = JunctionPlan.Build(three);
+    var twoTurn = twoPlan.Where(p => p.Movement == 0).Select(p => p.Source).ToHashSet();
+    var threeTurn = threePlan.Where(p => p.Movement == 0).Select(p => p.Source).ToHashSet();
+    Check(twoTurn.SetEquals(threeTurn), "same narrow receiver gives identical side-turn band on 5/6/7-lane approaches");
+}
+// Extreme supported widths must not allow a fractional share to expand more
+// than the single middle lane when receiving widths are very asymmetric.
+foreach (int source in new[]{5,7,11,255})
+{
+    var spec = new[] { new MovementSpec(0,1,source,(source+1)/2,0,true), new MovementSpec(0,2,source,256,-Math.PI/2,true) };
+    var plan = JunctionPlan.Build(spec);
+    Check(DirectionSources(plan,0) == (source+1)/2 && DirectionSources(plan,1) == (source+1)/2,
+        "fractional two-way plan is exactly half each, even after weighted allocation");
+    ValidateJunction(spec);
+}
+Console.WriteLine($"PASS {reviewedPairs} reviewed two-direction layouts, 5/6/7-lane side-road comparisons and asymmetric boundary widths.");
 
 var road = Game.Pathfind.PathMethod.Road;
 var bike = Game.Pathfind.PathMethod.Bicycle;
