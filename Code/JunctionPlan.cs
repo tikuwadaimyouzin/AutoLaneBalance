@@ -82,7 +82,7 @@ public static class JunctionPlan
         {
             // Narrow roads must share a lane to preserve every allowed movement.
             for (int j = 0; j < ordered.Length; j++) bands[ordered[j]] = new Band(j * lanes / ordered.Length, 1);
-            ShareStraight(ordered, lanes, movements, bands);
+            ShareDirections(ordered, lanes, movements, bands);
             return;
         }
         int totalTargets = group.Sum(i => movements[i].TargetLanes);
@@ -112,11 +112,26 @@ public static class JunctionPlan
         }
         // Sharing adds paths, so do it only when the real destination capacity
         // permits it. An overloaded approach uses the minimal balanced merges.
-        if (!overloaded) ShareStraight(ordered, lanes, movements, bands);
+        if (!overloaded) ShareDirections(ordered, lanes, movements, bands);
     }
 
-    private static void ShareStraight(int[] ordered, int lanes, IReadOnlyList<MovementSpec> movements, Band[] bands)
+    private static void ShareDirections(int[] ordered, int lanes, IReadOnlyList<MovementSpec> movements, Band[] bands)
     {
+        if (ordered.Length == 2)
+        {
+            // An odd lane count divides into half lanes (3 -> 1.5/1.5).
+            // Share the middle source instead of rounding one direction down.
+            int half = (lanes + 1) / 2;
+            if (lanes % 2 == 0 || ordered.Any(i => movements[i].TargetLanes < half)) return;
+            for (int j = 0; j < ordered.Length; j++)
+            {
+                int i = ordered[j];
+                var band = bands[i];
+                if (band.Count < half)
+                    bands[i] = new Band(j == 0 ? band.Start : band.Start - 1, half);
+            }
+            return;
+        }
         if (ordered.Length != 3) return;
         int left = ordered[0], straight = ordered[1], right = ordered[2];
         if (movements[left].Angle <= 0 || movements[right].Angle >= 0 ||

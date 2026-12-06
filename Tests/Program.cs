@@ -82,12 +82,11 @@ void ValidateJunction(MovementSpec[] specs)
             foreach (var lane in own.GroupBy(p => p.Source))
             {
                 var directions = lane.Select(p => p.Movement).Distinct().ToArray();
-                if (group.Count() != 3) Check(directions.Length == 1, "two-direction source bands retain their original roles");
-                else if (directions.Length > 1)
+                if (directions.Length > 1)
                 {
-                    Check(directions.Length == 2, "shared lane permits straight plus one turn, never both opposing turns");
+                    Check(directions.Length == 2, "a shared lane has exactly two permitted directions");
                     double nearest = group.Min(m => Math.Abs(m.Angle));
-                    Check(directions.Any(i => Math.Abs(specs[i].Angle) == nearest), "shared direction includes straight");
+                    Check(directions.Any(i => Math.Abs(specs[i].Angle) == nearest), "shared direction includes the nearest-straight movement");
                 }
             }
         }
@@ -114,8 +113,8 @@ var sevenSpecs = Cross(7, 7, 7, 7);
 var seven = JunctionPlan.Build(sevenSpecs);
 Check(seven.Count == 28 && seven.All(p => !p.Unsafe), "seven-lane cross fans out from directional source bands into every destination lane");
 Check(seven.Where(p => p.Movement == 0).Select(p => p.Source).Distinct().SequenceEqual(new[] { 3, 4, 5, 6 }), "straight gets four lanes and right-side source band");
-Check(seven.Where(p => p.Movement == 1).Select(p => p.Source).Distinct().SequenceEqual(new[] { 0, 1, 2 }), "left turn uses left three lanes");
-Check(seven.Where(p => p.Movement == 2).Select(p => p.Source).Distinct().SequenceEqual(new[] { 4, 5, 6 }), "right turn uses right three lanes");
+Check(seven.Where(p => p.Movement == 1).Select(p => p.Source).Distinct().SequenceEqual(new[] { 0, 1, 2, 3 }), "left turn has four lanes including shared middle lane");
+Check(seven.Where(p => p.Movement == 2).Select(p => p.Source).Distinct().SequenceEqual(new[] { 3, 4, 5, 6 }), "right turn has four lanes including shared middle lane");
 
 var straightSeven = seven.Where(p => p.Movement == 0).ToArray();
 Check(straightSeven.Select(p => p.Target).Distinct().Count() == 7, "reported missing left three destination lanes now reachable");
@@ -190,7 +189,7 @@ for (int quarter = 0; quarter < 4; quarter++)
     Check(Math.Abs(JunctionPlan.TurnAngle(x, z, -z, x) - Math.PI / 2) < 1e-12, "rotated left classified");
     Check(Math.Abs(JunctionPlan.TurnAngle(x, z, z, -x) + Math.PI / 2) < 1e-12, "rotated right classified");
 }
-Console.WriteLine($"PASS {junctionCases} four-road layouts, 7-lane 4/3 split, 7/6 layout, three-way/narrow roads, merges and rotated geometry.");
+Console.WriteLine($"PASS {junctionCases} four-road layouts, 7-lane shared 4/4 split, 7/6 layout, three-way/narrow roads, merges and rotated geometry.");
 
 int stockCases = 0;
 for (int a = 1; a <= 7; a++)
@@ -316,6 +315,35 @@ foreach (var incoming in new[] { new[]{7,1,0,3}, new[]{2,7,4,1}, new[]{1,2,3,4} 
 foreach (var outgoing in new[] { new[]{0,4,6,2}, new[]{3,1,7,4}, new[]{4,3,2,1} })
     ValidateJunction(MixedCross(incoming,outgoing));
 Console.WriteLine($"PASS {mixedLayouts} one-way/two-way four-arm and T-junction layouts: independent direction groups, all target lanes, no generated U-turn; screenshot 7+3/3, asymmetric widths.");
+
+// Fractional two-direction allocation: 3/2 -> 1.5 per movement, so
+// the central lane is shared. The capacity cap and overload policy still apply.
+int fractionalLayouts = 0;
+for (int lanes = 1; lanes <= 7; lanes++)
+for (int straightWidth = 1; straightWidth <= 7; straightWidth++)
+for (int turnWidth = 1; turnWidth <= 7; turnWidth++)
+foreach (double angle in new[] { -Math.PI/2, Math.PI/2 })
+{
+    var specs = new[] { new MovementSpec(0,1,lanes,straightWidth,0), new MovementSpec(0,2,lanes,turnWidth,angle) };
+    ValidateJunction(specs);
+    var plan = JunctionPlan.Build(specs);
+    if (lanes == 3 && straightWidth >= 2 && turnWidth >= 2)
+    {
+        var roles = Enumerable.Range(0,3).Select(lane => plan.Where(p => p.Source == lane)
+            .Select(p => 1 << p.Movement).Distinct().Aggregate(0,(a,b) => a | b)).ToArray();
+        Check(roles.SequenceEqual(angle < 0 ? new[] {1,3,2} : new[] {2,3,1}),
+            "three lanes: straight / straight+right / right, or mirrored left-turn equivalent");
+    }
+    if (lanes % 2 == 1 && straightWidth >= (lanes+1)/2 && turnWidth >= (lanes+1)/2)
+    {
+        Check(DirectionSources(plan,0) == (lanes+1)/2 && DirectionSources(plan,1) == (lanes+1)/2,
+            "odd source lanes round both fractional shares up using one shared lane");
+        Check(plan.Where(p => p.Source == lanes/2).Select(p => p.Movement).Distinct().Count() == 2,
+            "only middle lane carries both fractional movements");
+    }
+    fractionalLayouts++;
+}
+Console.WriteLine($"PASS {fractionalLayouts} two-direction fractional layouts: shared middle lane, left/right mirrors, receiving caps and balanced insufficient capacity.");
 
 var road = Game.Pathfind.PathMethod.Road;
 var bike = Game.Pathfind.PathMethod.Bicycle;
@@ -490,7 +518,7 @@ Console.WriteLine($"PASS {publicLayouts} bus overlays: ordinary full-width graph
 
 // Reference image: a general turn lane must reach the far-right bus destination
 // without crossing into the approach bus lane. Its direction comes from the
-// unchanged ordinary 7-lane plan (three turning, four straight).
+// ordinary 7-lane plan (four turning and four straight, middle shared).
 var busApproach = new[] { LaneKind.General, LaneKind.General, LaneKind.General,
     LaneKind.General, LaneKind.General, LaneKind.General, LaneKind.Bus };
 var busTurnSpecs = new[] {
@@ -498,11 +526,11 @@ var busTurnSpecs = new[] {
     new PublicRoadMovement(0,2,Math.PI/2,busApproach,busApproach)
 };
 var busTurnPlan = PublicRoadPlan.Build(busTurnSpecs);
-Check(busTurnPlan.Any(p => p.Movement == 1 && p.Source == 2 && p.Target == 6 && !p.Unsafe),
+Check(busTurnPlan.Any(p => p.Movement == 1 && p.Source == 3 && p.Target == 6 && !p.Unsafe),
     "ordinary left-turn lane reaches far-right bus destination");
 Check(busTurnPlan.Any(p => p.Movement == 1 && p.Source == 2 && p.Target == 5),
     "ordinary general destination link remains");
-Check(!busTurnPlan.Any(p => p.Movement == 1 && p.Source >= 3 && p.Source < 6),
+Check(!busTurnPlan.Any(p => p.Movement == 1 && p.Source >= 4 && p.Source < 6),
     "straight-assigned general sources are never borrowed for a bus entry turn");
 Check(busTurnPlan.Any(p => p.Movement == 0 && p.Source == 6 && p.Target == 6) &&
       busTurnPlan.Any(p => p.Movement == 1 && p.Source == 6 && p.Target == 6),
