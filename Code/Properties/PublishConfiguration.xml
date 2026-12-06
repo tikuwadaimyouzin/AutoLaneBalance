@@ -3,11 +3,11 @@
   <DisplayName Value="Auto lane balance" />
   <ShortDescription Value="Automatic lane distribution for one-way and two-way intersections. Requires Traffic (80095)." />
   <LongDescription>Balance ordinary 3- and 4-arm intersections with one-way, two-way or mixed roads. Includes bus-lane connections and preserves tram paths. Requires Traffic 0.2.14 (80095). Existing manual connections are protected. Disable automatic balancing before using Traffic reset to restore vanilla connections.</LongDescription>
-  <ModVersion Value="0.5.4" />
+  <ModVersion Value="0.5.5" />
   <GameVersion Value="1.7.*" />
   <Thumbnail Value="Properties/Thumbnail.png" />
   <Tag Value="Code Mod" />
   <Dependency Id="80095" DisplayName="Traffic" Version="0.2.14" />
   <ExternalLink Type="github" Url="https://github.com/tikuwadaimyouzin/AutoLaneBalance" />
-  <ChangeLog>Fix stale automatic lane connections after road demolition and rebuilding, including intersections between two-way roads. Capture bulldozer Apply before Traffic changes automatic settings, then rebalance surviving junctions without changing tools. Preserve manual edits and ignore demolition previews. Lane allocation rules from 0.5.3 are unchanged.</ChangeLog>
+  <ChangeLog>Use dedicated left-turn lanes for turns between two-way roads when the approach has at least three incoming lanes. Approaches with one or two incoming lanes retain their existing shared lanes. Preserve right-turn sharing, full destination coverage, bus overlays and manual edits. Untouched automatic presets are upgraded.</ChangeLog>
 </Publish>
