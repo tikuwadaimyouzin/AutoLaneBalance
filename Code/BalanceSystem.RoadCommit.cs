@@ -12,7 +12,7 @@ namespace AutoLaneBalance;
 public partial class BalanceSystem
 {
     private readonly RoadCommitGate<Entity> roadCommit = new();
-    private readonly Dictionary<Entity, HashSet<Entity>> commitSources = new();
+    private readonly Dictionary<Entity, RoadCommitSources<Entity>> commitSources = new();
     internal void BeginRoadCommit(int frame, bool apply)
     { commitSources.Clear(); roadCommit.Begin(frame, apply); }
     internal bool IsRoadCommit(int frame) => roadCommit.IsCommit(frame);
@@ -21,20 +21,41 @@ public partial class BalanceSystem
     {
         if (!EntityManager.Exists(node) || EntityManager.HasComponent<Temp>(node) || EntityManager.HasComponent<Deleted>(node) ||
             !EntityManager.HasComponent<AutomaticJunction>(node)) return;
+        if (commitSources.TryGetValue(node, out var existing))
+        {
+            if (replacement != Entity.Null)
+            {
+                commitSources[replacement] = existing;
+                roadCommit.AuthorizeAutomatic(replacement, true);
+            }
+            return;
+        }
         if (!MatchesAutomaticSnapshot(node))
         {
             Mod.Log.Info($"Road Apply preserves {node}: automatic snapshot no longer matches; no retirement authorization.");
             return;
         }
         if (HasManualLaneDirections(node)) return;
-        var sources = new HashSet<Entity>();
-        foreach (var source in EntityManager.GetBuffer<ModifiedLaneConnections>(node, true)) sources.Add(source.modifiedConnections);
+        var sources = new RoadCommitSources<Entity>();
+        foreach (var source in EntityManager.GetBuffer<ModifiedLaneConnections>(node, true)) sources.AddOriginal(source.modifiedConnections);
         commitSources[node] = sources;
         roadCommit.AuthorizeAutomatic(node, true);
         if (replacement != Entity.Null)
         {
             commitSources[replacement] = sources;
             roadCommit.AuthorizeAutomatic(replacement, true);
+        }
+    }
+
+    internal void AuthorizePreviewCommitSources(Entity node, Entity preview)
+    {
+        if (!commitSources.TryGetValue(node, out var sources) ||
+            !EntityManager.HasBuffer<ModifiedLaneConnections>(preview)) return;
+        foreach (var entry in EntityManager.GetBuffer<ModifiedLaneConnections>(preview, true))
+        {
+            Entity child = entry.modifiedConnections;
+            if (EntityManager.HasComponent<DataTemp>(child))
+                sources.AuthorizeReplacement(child, EntityManager.GetComponentData<DataTemp>(child).original);
         }
     }
 
@@ -46,7 +67,7 @@ public partial class BalanceSystem
         {
             if (authorized.Contains(source.modifiedConnections)) continue;
             if (EntityManager.HasComponent<DataTemp>(source.modifiedConnections) &&
-                authorized.Contains(EntityManager.GetComponentData<DataTemp>(source.modifiedConnections).original)) continue;
+                authorized.IsOriginal(EntityManager.GetComponentData<DataTemp>(source.modifiedConnections).original)) continue;
             Mod.Log.Info($"Preserved settings after road commit for {node}: source provenance is not proved automatic.");
             return false;
         }
@@ -60,7 +81,8 @@ public partial class BalanceSystem
         // A previously automatic T-junction must not retain a stale three-arm
         // preset after the next road commits a fourth arm. Only data proved
         // untouched BEFORE this exact road Apply may be retired here.
-        if (roadCommit.ConsumeAutomatic(node, UnityEngine.Time.frameCount, true) && CommitSourcesStillAutomatic(node))
+        if (roadCommit.ConsumeAutomatic(node, UnityEngine.Time.frameCount, true) &&
+            !HasManualLaneDirections(node) && CommitSourcesStillAutomatic(node))
         {
             using var commands = new EntityCommandBuffer(Allocator.Temp);
             if (EntityManager.HasBuffer<ModifiedLaneConnections>(node))

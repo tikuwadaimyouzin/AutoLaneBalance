@@ -815,3 +815,28 @@ Check(roadQueue.Count == 1 && roadQueue.TryTake(1102,out int appliedNode) && app
 ValidateJunction(Cross(7,7,7,7));
 ValidateJunction(Cross(7,6,7,6));
 Console.WriteLine("PASS direct road Apply trigger: preview exclusion, committed endpoints, one-shot authorization, T-to-cross rebuild, manual/unknown settings, frame boundaries and no second edit.");
+
+// Traffic's road Apply may turn temporary children into permanent settings by
+// removing DataTemp. Capture their ancestry BEFORE that component disappears.
+// This models that identity transition, not Unity's actual update scheduling.
+var sourceProof = new RoadCommitSources<int>();
+sourceProof.AddOriginal(10); sourceProof.AddOriginal(11);
+Check(sourceProof.AuthorizeReplacement(100,10), "automatic preview descendant authorized before remapping");
+Check(sourceProof.AuthorizeReplacement(101,11), "second automatic descendant authorized");
+Check(!sourceProof.AuthorizeReplacement(999,99), "unknown/manual source cannot authorize a replacement");
+Check(!sourceProof.IsOriginal(100), "a replacement cannot act as another source root");
+Check(!sourceProof.AuthorizeReplacement(102,100), "provenance cannot chain through arbitrary newly approved children");
+// After Traffic deletes DataTemp, only the permanent child IDs remain.
+Check(new[]{100,101}.All(sourceProof.Contains), "automatic remapped settings remain provable without DataTemp");
+Check(sourceProof.Contains(10) && sourceProof.Contains(11), "in-place remaps keep original child identity");
+Check(!sourceProof.Contains(999), "unknown permanent data stays protected");
+Check(!new RoadCommitSources<int>().Contains(100), "authorization cannot leak to another node or Apply");
+Check(!new[]{100,999}.All(sourceProof.Contains), "one unknown child protects the entire junction");
+
+// Screenshot regression: 7-lane one-way N/S, 8-lane divided E/W = 4 each way.
+var mixedSevenFour = MixedCross(new[]{7,4,0,4},new[]{0,4,7,4});
+var mixedSevenFourPlan = JunctionPlan.Build(mixedSevenFour);
+Check(mixedSevenFour.Length == 7 && mixedSevenFourPlan.Count == 37,
+    "7-lane one-way / divided 8-lane cross has seven movements and 37 redistributed paths (native U-turns are preserved separately)");
+ValidateJunction(mixedSevenFour);
+Console.WriteLine("PASS road Apply provenance: temporary-to-permanent children without DataTemp, in-place remaps, unknown/manual children, no cross-node/transitive authorization; 7-lane one-way / divided 8-lane 37-path redistribution regression.");

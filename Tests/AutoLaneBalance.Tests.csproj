@@ -16,6 +16,7 @@
     <Compile Include="../Code/RoadUpdatePolicy.cs" Link="RoadUpdatePolicy.cs" />
     <Compile Include="../Code/ConnectionCoverage.cs" Link="ConnectionCoverage.cs" />
     <Compile Include="../Code/RoadCommitGate.cs" Link="RoadCommitGate.cs" />
+    <Compile Include="../Code/RoadCommitSources.cs" Link="RoadCommitSources.cs" />
     <Reference Include="Game"><HintPath>$(GameManagedPath)/Game.dll</HintPath></Reference>
   </ItemGroup>
 </Project>

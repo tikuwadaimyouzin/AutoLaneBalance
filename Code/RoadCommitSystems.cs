@@ -11,11 +11,13 @@ namespace AutoLaneBalance;
 // NetTool has decided ApplyMode.Apply, but ToolOutputSystem has not applied it.
 public partial class RoadCommitBeginSystem : GameSystemBase
 {
-    private EntityQuery tempNodes;
+    private EntityQuery tempNodes, tempEdges;
+    private readonly HashSet<Entity> originals = new();
     protected override void OnCreate()
     {
         base.OnCreate();
         tempNodes = GetEntityQuery(ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<Temp>(), ComponentType.Exclude<Deleted>());
+        tempEdges = GetEntityQuery(ComponentType.ReadOnly<Edge>(), ComponentType.ReadOnly<Temp>(), ComponentType.Exclude<Deleted>());
     }
     protected override void OnUpdate()
     {
@@ -25,12 +27,28 @@ public partial class RoadCommitBeginSystem : GameSystemBase
         bool apply = balance.QueueEnabled && tools.activeTool is NetToolSystem && tools.applyMode == ApplyMode.Apply;
         balance.BeginRoadCommit(UnityEngine.Time.frameCount, apply);
         if (!apply) return;
+        // Splitting/replacing a road can change an existing junction even if
+        // no surviving preview node names that junction as m_Original. Capture
+        // both ORIGINAL edge endpoints before Traffic remaps their settings.
+        originals.Clear();
+        using var roads = tempEdges.ToEntityArray(Allocator.Temp);
+        foreach (var entity in roads)
+        {
+            var temp = EntityManager.GetComponentData<Temp>(entity);
+            if ((temp.m_Flags & TempFlags.Cancel) != 0 || !EntityManager.HasComponent<Edge>(temp.m_Original)) continue;
+            var edge = EntityManager.GetComponentData<Edge>(temp.m_Original);
+            originals.Add(edge.m_Start); originals.Add(edge.m_End);
+        }
+        foreach (var node in originals) balance.AuthorizeAutomaticRoadCommit(node, Entity.Null);
+
         using var entities = tempNodes.ToEntityArray(Allocator.Temp);
         foreach (var entity in entities)
         {
             var temp = EntityManager.GetComponentData<Temp>(entity);
-            if (temp.m_Original != Entity.Null && (temp.m_Flags & (TempFlags.Delete | TempFlags.Cancel)) == 0)
-                balance.AuthorizeAutomaticRoadCommit(temp.m_Original, (temp.m_Flags & TempFlags.Replace) != 0 ? entity : Entity.Null);
+            if (temp.m_Original == Entity.Null || (temp.m_Flags & TempFlags.Cancel) != 0) continue;
+            balance.AuthorizeAutomaticRoadCommit(temp.m_Original, (temp.m_Flags & TempFlags.Replace) != 0 ? entity : Entity.Null);
+            // Record identity BEFORE ApplyLaneConnectionsSystem removes DataTemp.
+            balance.AuthorizePreviewCommitSources(temp.m_Original, entity);
         }
     }
 }
