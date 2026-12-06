@@ -5,7 +5,7 @@
 **公開済みMod：[Auto lane balance（170969）](https://mods.paradoxplaza.com/mods/170969/Windows)。現在は初回公開済みなので、更新には後半の「次回、新しいバージョンを公開するとき」を使ってください。ModIdは設定済みです。**
 **公開設定・サムネイル・スクリーンショット2枚・Trafficの依存関係は設定済みです。XMLへの追記は不要です。**
 
-公開名は **Auto lane balance**、公開設定のバージョンは **0.5.5**、依存Modは **Traffic 0.2.14** です。
+公開名は **Auto lane balance [ALPHA]**、公開設定のバージョンは **0.5.5**、依存Modは **Traffic 0.2.14** です。
 初回公開の項目は新規Modを作成する場合の参考です。公開済みAutoLaneBalanceの更新でPublishを再実行しないでください。コマンドはPowerShellへ貼り付けます。
 
 ## 初回公開
@@ -98,3 +98,9 @@ Set-Location 'G:\CS2mod\AutoLaneBalance\Code'
 
 2026年12月6日時点で、このPCのModPublisherのヘルプと実装、Mod.targets、リポジトリの公開設定に照合しています。実際のアップロード・認証成功は未確認です。
 公開ツールが見つからない場合はゲームのModding Toolchainを確認してください。認証エラーの場合はParadoxアカウントのログイン状態とツールの出力を確認してください。
+
+## Trafficの依存バージョンを変更するとき
+
+`Dependency`要素の`Version`はParadox Mods内の配布版番号です。表示上のバージョン番号ではありません。Traffic 0.2.14は配布版番号30のため、`Version="30"`と指定します。`Version="0.2.14"`は誤りです。Trafficを更新する場合は対応する配布版番号を確認して変更してください。
+
+公開名の`[ALPHA]`と説明文冒頭でアルファ版を表示します。ゲームの公式タグ一覧にはAlphaタグがないため、未対応のタグは追加せず`Code Mod`タグを使います。

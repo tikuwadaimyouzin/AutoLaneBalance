@@ -1,20 +1,136 @@
 <Publish>
   <ModId Value="170969" />
-  <DisplayName Value="Auto lane balance" />
-  <ShortDescription Value="Automatic lane distribution for one-way and two-way intersections. Requires Traffic (80095)." />
-  <LongDescription>Balance ordinary 3- and 4-arm intersections with one-way, two-way or mixed roads. Includes bus-lane connections and preserves tram paths. Requires Traffic 0.2.14 (80095). Existing manual connections are protected. Disable automatic balancing before using Traffic reset to restore vanilla connections.</LongDescription>
+  <DisplayName Value="Auto lane balance [ALPHA]" />
+  <ShortDescription Value="ALPHA: Automatic lane distribution for one-way, two-way and mixed intersections. Requires Traffic 0.2.14." />
+  <LongDescription># Auto lane balance [ALPHA]
+
+Automatically distribute lane connections at intersections instead of connecting several traffic streams to the same destination lane. AutoLaneBalance uses [Traffic](https://mods.paradoxplaza.com/mods/80095/Windows) to create the connections, while keeping existing manual settings protected.
+
+**ALPHA release:** supported road combinations and allocation rules are still being refined. Please report incorrect connections with a screenshot and logs. Japanese instructions are included below.
+
+## Requirements
+
+- Cities: Skylines II **1.7.x**.
+- **Traffic 0.2.14**, subscribed and enabled in the same playset.
+- Other Traffic versions are not supported by this release; automatic changes are disabled when the required version is missing.
+
+## Features
+
+- Ordinary three-arm and four-arm intersections: one-way roads, two-way roads, and mixed layouts.
+- Automatic distribution after loading a city and after supported road construction, replacement, splitting, demolition and rebuilding.
+- Independent incoming and outgoing lane groups on two-way roads. Opposing traffic lanes are not treated as destination lanes.
+- One-to-many connections make every outgoing lane reachable for each permitted movement. When receiving capacity is insufficient, merging is distributed across the available lanes.
+- Through traffic is favored for equal remainders. Shared turn/through lanes keep one through connection when through-only lanes can serve the remaining destinations.
+- Left turns between two-way roads use dedicated lanes when the approach has at least three incoming lanes. One- and two-lane approaches retain sharing; right-turn sharing remains available.
+- Bus connections are added to the ordinary layout. Bicycle connections are handled separately from motor traffic, and existing tram track paths are preserved.
+- Settings follow the game's language. All 12 standard game languages are included; unsupported languages and missing translations fall back to English.
+
+## Getting started
+
+1. Subscribe to Traffic and Auto lane balance, and enable both in your playset.
+2. Restart the game and load a city. Automatic balancing is **enabled by default**.
+3. Build or modify a supported intersection. Connections are updated after the road is committed.
+4. Use Traffic's Lane Connector Tool to inspect the resulting connections or make your own adjustments.
+
+Open the game's options and select **AutoLaneBalance** to disable automatic balancing, rescan existing intersections, or enable detailed logging. A rescan respects the same protection rules as ordinary updates.
+
+### Allocation examples
+
+These are incoming lanes in the driver's direction, not the total lanes on both sides of a road. The exact pattern also depends on the destination widths and permitted directions.
+
+- Three incoming lanes with straight and right-turn destinations: **straight | straight + right | right**, when receiving capacity permits.
+- Four incoming lanes at a two-way crossroads: **left | straight | straight | straight + right**, when the destination widths permit.
+- One- and two-lane approaches keep shared directions rather than reserving a dedicated left-turn lane.
+
+## Manual settings and Traffic reset
+
+Existing manual Traffic connections are not overwritten. An intentional **Remove all connections** setting is also protected. Automatic layouts are recalculated only when their stored data can still be identified as unedited. Unknown settings and manual Traffic Lights Enhancement lane directions are protected as well.
+
+To let AutoLaneBalance control an intersection again, use **Reset to vanilla** in Traffic while automatic balancing is enabled. AutoLaneBalance then reapplies its distribution.
+
+## Saving, disabling and removal
+
+Connections are stored using Traffic's save data. **Disabling or removing AutoLaneBalance does not immediately restore vanilla connections.**
+
+To restore vanilla connections at an intersection:
+
+1. Disable automatic balancing in AutoLaneBalance's settings.
+2. Use Traffic's **Reset to vanilla** at that intersection.
+3. Save the city if you want to keep the restored state.
+
+Untouched automatic layouts can be updated by later AutoLaneBalance versions. Manually edited layouts remain protected.
+
+## Scope and limitations
+
+- Intended for ordinary at-grade intersections in city gameplay. Roundabouts, elevated/tunnel junctions, railways, subways and intersections with vanilla turn/straight prohibitions are excluded.
+- A normal two-way road with separate incoming and outgoing lanes is supported. A single lane shared by traffic in both directions is a different case and is excluded.
+- Custom road assets and every possible interaction with other traffic mods are not guaranteed to be supported.
+- This is static lane allocation based on available lanes and legal movements. It does not measure demand, optimize traffic lights, or guarantee that vehicles will use all lanes equally.
+- Preserving tram paths does not mean that tram routing is automatically redesigned.
+
+## Bug reports
+
+Report issues on [GitHub Issues](https://github.com/tikuwadaimyouzin/AutoLaneBalance/issues). Include the road types and lane counts, steps to reproduce, other relevant traffic mods, and a screenshot of Traffic's lane connections. Enable **Detailed logging** when reproducing the problem.
+
+Logs are under `%USERPROFILE%\AppData\LocalLow\Colossal Order\Cities Skylines II`:
+
+- `Logs/AutoLaneBalance.log`
+- `Logs/Traffic.Mod.log`
+- `Player.log`
+
+[Source code and changelog](https://github.com/tikuwadaimyouzin/AutoLaneBalance). Thanks to **krzychu124** for Traffic, the dependency that provides the lane-connection system.
+
+---
+
+## 日本語
+
+**アルファ版です。** 一部の車線へ接続が集中する交差点を、Trafficの車線接続機能を使って自動配分するModです。配分ルールや対応する道路の組み合わせは引き続き調整しています。
+
+### 必要環境と使い方
+
+- Cities: Skylines II **1.7系**、**Traffic 0.2.14**が必要です。同じプレイセットで両方を有効にし、ゲームを再起動してください。対応外のTrafficでは自動処理を開始しません。
+- **デフォルトで有効**です。都市ロード後に既存の対象交差点を確認し、新設・改築・分割・削除・再接続時にも確定後の道路を配分します。
+- ゲームのオプションにある **AutoLaneBalance** で、有効化・既存交差点の再走査・詳細ログを切り替えられます。
+- Trafficの車線接続ツールで結果を確認し、必要に応じて手動調整できます。
+
+### 配分の考え方
+
+通常の三差路・十字路が対象です。一方通行、双方向道路、その混在に対応し、双方向道路は流入と流出を分けて扱います。
+
+各進行方向から、その方向の全流出車線へ届くよう1対多接続を作ります。受入先の車線数に応じて担当を配分し、受入総数が足りない場合は合流を分散します。兼用車線の直進は、直進専用車線があれば1本に抑えます。
+
+双方向道路から双方向道路への左折は、**片方向の流入が3車線以上なら左折専用**にします。流入1〜2車線では兼用を残します。受入幅が許す片方向4車線の例は「左折｜直進｜直進｜直進＋右折」です。
+
+バス経路は通常の配分へ追加し、自転車の通行を一般車と区別します。路面電車の既存軌道接続は保持します。設定画面はゲーム標準12言語に対応し、未対応言語や翻訳がない項目は英語で表示します。
+
+### 手動設定・保存・元に戻す操作
+
+既存の手動接続、意図的な **Remove all connections**、由来を確認できない設定は上書きしません。自動配分へ戻したい場合は、自動配分を有効にしたままTrafficの **Reset to vanilla** を使ってください。
+
+**Modを無効化・削除しただけでは、接続はすぐにバニラへ戻りません。** 接続はTrafficのセーブデータとして残ります。バニラへ戻す場合は「AutoLaneBalanceの自動配分を無効化 → 対象交差点でReset to vanilla → 必要に応じてセーブ」の順です。
+
+### 対象外・制限と不具合報告
+
+ラウンドアバウト、地下・高架の交差点、鉄道・地下鉄、右左折・直進禁止を含む交差点、1本の車線を双方向に共用する特殊車線は対象外です。カスタム道路や他の交通Modとのすべての組み合わせを保証するものではありません。
+
+車線数と通行可能な方向による静的な配分です。実交通量に応じた最適化、信号制御、車が常に均等に全車線を使うことまでは扱いません。
+
+不具合は[GitHub Issues](https://github.com/tikuwadaimyouzin/AutoLaneBalance/issues)へ、道路名・車線数・再現手順・接続画面のスクリーンショットを添えて報告してください。詳細ログを有効にして再現し、ゲームデータフォルダー内の `Logs/AutoLaneBalance.log`、`Logs/Traffic.Mod.log`、`Player.log` を添付すると調査に役立ちます。</LongDescription>
   <ModVersion Value="0.5.5" />
   <GameVersion Value="1.7.*" />
   <Thumbnail Value="Properties/Thumbnail.png" />
   <Screenshot Value="Properties/Screenshots/OneWay-Intersection.png" />
   <Screenshot Value="Properties/Screenshots/Mixed-Intersection.png" />
   <Tag Value="Code Mod" />
-  <Dependency Id="80095" DisplayName="Traffic" Version="0.2.14" />
+  <!-- Paradox Mods revision 30 is Traffic 0.2.14; Version is the distribution revision, not the display version. -->
+  <Dependency Id="80095" DisplayName="Traffic" Version="30" />
   <ExternalLink Type="github" Url="https://github.com/tikuwadaimyouzin/AutoLaneBalance" />
   <ChangeLog>## 0.5.5
 - Dedicated left-turn lanes between two-way roads with at least three incoming lanes; one- and two-lane approaches retain sharing.
 - Reduce through connections on shared turn/through lanes to one when through-only lanes can serve the remaining destinations.
 - Fix automatic regeneration after road splitting, replacement, demolition and rebuilding.
 - Preserve manual settings, full destination coverage, bus connections and tram paths.
-- Add screenshots showing automatic lane distribution.</ChangeLog>
+- Add screenshots showing automatic lane distribution.
+- Mark the release as ALPHA and add detailed English/Japanese usage, requirements and limitations.
+- Correct the Traffic dependency to Paradox Mods revision 30 (Traffic 0.2.14).</ChangeLog>
 </Publish>
