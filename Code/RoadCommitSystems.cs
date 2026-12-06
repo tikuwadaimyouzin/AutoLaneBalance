@@ -8,7 +8,7 @@ using Unity.Entities;
 
 namespace AutoLaneBalance;
 
-// NetTool has decided ApplyMode.Apply, but ToolOutputSystem has not applied it.
+// A road or bulldozer tool has decided Apply, before ToolOutputSystem applies it.
 public partial class RoadCommitBeginSystem : GameSystemBase
 {
     private EntityQuery tempNodes, tempEdges;
@@ -24,7 +24,8 @@ public partial class RoadCommitBeginSystem : GameSystemBase
         var balance = World.GetExistingSystemManaged<BalanceSystem>();
         if (balance == null) return;
         var tools = World.GetOrCreateSystemManaged<ToolSystem>();
-        bool apply = balance.QueueEnabled && tools.activeTool is NetToolSystem && tools.applyMode == ApplyMode.Apply;
+        bool apply = balance.QueueEnabled && RoadUpdatePolicy.CanCaptureCommit(
+            tools.activeTool is NetToolSystem, tools.activeTool is BulldozeToolSystem, tools.applyMode == ApplyMode.Apply);
         balance.BeginRoadCommit(UnityEngine.Time.frameCount, apply);
         if (!apply) return;
         // Splitting/replacing a road can change an existing junction even if
@@ -80,6 +81,6 @@ public partial class RoadCommitCaptureSystem : GameSystemBase
             targets.Add(edge.m_Start); targets.Add(edge.m_End);
         }
         foreach (var node in targets) balance.CaptureCommittedNode(node);
-        if (Mod.Verbose) Mod.Log.Info($"Captured road Apply after ToolOutputBarrier: nodes={appliedNodes.Length}, edges={appliedEdges.Length}, targets={targets.Count}, frame={UnityEngine.Time.frameCount}.");
+        if (Mod.Verbose) Mod.Log.Info($"Captured road Apply after ToolOutputBarrier: nodes={appliedNodes.Length}, edges={appliedEdges.Length}, targets={targets.Count}, frame={UnityEngine.Time.frameCount}, tool={World.GetOrCreateSystemManaged<ToolSystem>().activeTool?.GetType().Name}.");
     }
 }

@@ -82,7 +82,7 @@ public partial class BalanceSystem : GameSystemBase
         // Before the native pipeline, request generation for the presets built
         // after its previous pass. Road analysis itself runs AFTER that pipeline.
         var activeTool = tools.activeTool;
-        bool editing = !RoadUpdatePolicy.CanProcessCommitted(activeTool is DefaultToolSystem, activeTool is NetToolSystem);
+        bool editing = !RoadUpdatePolicy.CanProcessCommitted(activeTool is DefaultToolSystem, activeTool is NetToolSystem, activeTool is BulldozeToolSystem);
         bool refreshAllowed = !editing || (activeTool is Traffic.Tools.LaneConnectorToolSystem laneTool &&
             laneTool.ToolMode == Traffic.Tools.LaneConnectorToolSystem.Mode.Default &&
             laneTool.ToolState == Traffic.Tools.LaneConnectorToolSystem.State.SelectingSourceConnector);
@@ -98,7 +98,7 @@ public partial class BalanceSystem : GameSystemBase
     {
         if (pending.Count == 0 || workBudget <= 0 || !QueueEnabled || fakePrefab == Entity.Null) return;
         var tool = tools.activeTool;
-        if (!RoadUpdatePolicy.CanProcessCommitted(tool is DefaultToolSystem, tool is NetToolSystem)) return;
+        if (!RoadUpdatePolicy.CanProcessCommitted(tool is DefaultToolSystem, tool is NetToolSystem, tool is BulldozeToolSystem)) return;
         int count = Math.Min(workBudget, pending.Count);
         Dependency.Complete();
         for (int i = 0; i < count; i++)

@@ -890,3 +890,36 @@ var allShared=new[]{new MovementSpec(0,1,2,7,Math.PI/2),new MovementSpec(0,2,2,7
 ValidateJunction(allShared);
 Check(JunctionPlan.Build(allShared).Count(p=>p.Movement==1)==7,"all-shared fallback retains every destination");
 Console.WriteLine($"PASS {sharedThroughCases} shared-through fanout layouts: one through path on shared lanes, balanced exclusive fanout, full target coverage, mirrors, receiving caps and no-exclusive fallback; screenshot four-path overload reduced.");
+
+// Regression: a bulldozer Apply changed automatic data before the next NetTool
+// Apply could compare it to the snapshot. Both must use the SAME pre/post gate.
+Check(RoadUpdatePolicy.CanCaptureCommit(false,true,true),"bulldozer Apply captures automatic provenance before deletion");
+Check(RoadUpdatePolicy.CanCaptureCommit(true,false,true),"road Apply still captured");
+Check(!RoadUpdatePolicy.CanCaptureCommit(false,true,false),"bulldozer hover/cancel does not authorize retirement");
+Check(!RoadUpdatePolicy.CanCaptureCommit(true,false,false),"road preview does not authorize retirement");
+Check(!RoadUpdatePolicy.CanCaptureCommit(false,false,true),"Traffic/manual and unknown tools cannot authorize automatic retirement");
+Check(RoadUpdatePolicy.CanProcessCommitted(false,false,true),"deletion regeneration proceeds with bulldozer still active");
+Check(!RoadUpdatePolicy.CanProcessCommitted(false,false,false),"other tools still deferred");
+var deletionGate=new RoadCommitGate<int>();
+deletionGate.Begin(2000,RoadUpdatePolicy.CanCaptureCommit(false,true,true));
+deletionGate.AuthorizeAutomatic(20,true);
+deletionGate.AuthorizeAutomatic(21,false); // user edited its automatic preset
+Check(deletionGate.ConsumeAutomatic(20,2000,true),"unchanged automatic node retires in the deletion transaction, before later rebuild");
+Check(!deletionGate.ConsumeAutomatic(21,2000,true),"manual edit remains protected during demolition");
+var deletionQueue=new PendingNodeQueue<int>();
+deletionQueue.Mark(20,2000);
+Check(RoadUpdatePolicy.CanProcessCommitted(false,false,true) && deletionQueue.TryTake(2000,out _),
+    "post-deletion node can rebalance without switching tools or opening Traffic");
+deletionGate.Begin(2001,RoadUpdatePolicy.CanCaptureCommit(true,false,true));
+deletionGate.AuthorizeAutomatic(20,true);
+Check(deletionGate.ConsumeAutomatic(20,2001,true),"subsequent road rebuild has its own fresh authorization");
+var bidirectionalFourArm=MixedCross(new[]{3,3,3,3},new[]{3,3,3,3});
+Check(bidirectionalFourArm.Length==12,"four two-way roads retain all twelve non-U-turn movements");
+ValidateJunction(bidirectionalFourArm);
+for(int absent=0;absent<4;absent++)
+{
+    var afterDeletion=MixedCross(new[]{3,3,3,3},new[]{3,3,3,3},absent);
+    Check(afterDeletion.Length==6,"three remaining two-way arms retain all six permitted movements");
+    ValidateJunction(afterDeletion);
+}
+Console.WriteLine("PASS bulldozer road lifecycle: Apply vs preview/manual exclusion, immediate work, protected manual edits, independent delete/rebuild transactions and two-way 4-arm/3-arm graphs.");
