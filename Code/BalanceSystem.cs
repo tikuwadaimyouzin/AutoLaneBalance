@@ -22,7 +22,7 @@ namespace AutoLaneBalance;
 
 public partial class BalanceSystem : GameSystemBase
 {
-    private const int AlgorithmVersion = 7;
+    private const int AlgorithmVersion = 8;
     private EntityQuery allNodes;
     private Entity lastTrafficSelection;
     private EntityQuery actionOverlay;
