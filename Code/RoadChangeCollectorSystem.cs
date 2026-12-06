@@ -15,7 +15,7 @@ public partial class RoadChangeCollectorSystem : GameSystemBase
     protected override void OnCreate()
     {
         base.OnCreate();
-        var none = new[] { ComponentType.ReadOnly<Temp>(), ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Hidden>() };
+        var none = new[] { ComponentType.ReadOnly<Temp>(), ComponentType.ReadOnly<Deleted>() };
         var changed = new[] { ComponentType.ReadOnly<Created>(), ComponentType.ReadOnly<Updated>() };
         nodes = GetEntityQuery(new EntityQueryDesc {
             All = new[] { ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<ConnectedEdge>() }, Any = changed, None = none

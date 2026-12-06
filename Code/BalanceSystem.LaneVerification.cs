@@ -30,7 +30,7 @@ public partial class BalanceSystem
     { verifyGeneration.Remove(node); refreshGeneration.Remove(node); generationAttempts.Remove(node); }
     private bool CanVerifyGeneration(Entity node) => EntityManager.Exists(node) &&
         !EntityManager.HasComponent<Deleted>(node) && !EntityManager.HasComponent<Temp>(node) &&
-        !EntityManager.HasComponent<Hidden>(node) && EntityManager.HasComponent<AutomaticJunction>(node) &&
+        EntityManager.HasComponent<AutomaticJunction>(node) &&
         EntityManager.GetComponentData<AutomaticJunction>(node).AlgorithmVersion == AlgorithmVersion &&
         EntityManager.HasBuffer<SubLane>(node) && EntityManager.HasBuffer<ConnectedEdge>(node) && MatchesAutomaticSnapshot(node);
 

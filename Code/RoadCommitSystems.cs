@@ -43,7 +43,7 @@ public partial class RoadCommitCaptureSystem : GameSystemBase
     protected override void OnCreate()
     {
         base.OnCreate();
-        var none = new[] { ComponentType.ReadOnly<Temp>(), ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Hidden>() };
+        var none = new[] { ComponentType.ReadOnly<Temp>(), ComponentType.ReadOnly<Deleted>() };
         nodes = GetEntityQuery(new EntityQueryDesc { All = new[] { ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<Applied>() }, None = none });
         edges = GetEntityQuery(new EntityQueryDesc { All = new[] { ComponentType.ReadOnly<Edge>(), ComponentType.ReadOnly<Applied>() }, None = none });
     }

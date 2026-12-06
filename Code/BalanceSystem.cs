@@ -62,7 +62,7 @@ public partial class BalanceSystem : GameSystemBase
         base.OnCreate();
         actionOverlay = GetEntityQuery(ComponentType.ReadOnly<Traffic.CommonData.ActionOverlayData>(), ComponentType.Exclude<Deleted>());
         allNodes = GetEntityQuery(ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<ConnectedEdge>(),
-            ComponentType.ReadOnly<SubLane>(), ComponentType.Exclude<Temp>(), ComponentType.Exclude<Deleted>(), ComponentType.Exclude<Hidden>());
+            ComponentType.ReadOnly<SubLane>(), ComponentType.Exclude<Temp>(), ComponentType.Exclude<Deleted>());
 
     }
 
@@ -250,17 +250,22 @@ public partial class BalanceSystem : GameSystemBase
 
     private bool HasEffectiveOverrides(Entity node) => TrafficOverridePolicy.HasOverrides(OverrideSourceCount(node));
 
-    private bool Protected(Entity node)
+    private bool Protected(Entity node) => ProtectionReason(node) != null;
+
+    private string ProtectionReason(Entity node)
     {
-        if (!EntityManager.Exists(node) || EntityManager.HasComponent<Deleted>(node)
-            || EntityManager.HasComponent<Temp>(node) || EntityManager.HasComponent<Hidden>(node)) return true;
-        // Traffic's selection job adds the tag AND a zero-entry buffer before
-        // any edit. Only actual per-source override entries represent settings.
-        if (HasEffectiveOverrides(node) && !CanUpgradeAutomatic(node)) return true;
+        if (!EntityManager.Exists(node)) return "missing-node";
+        if (EntityManager.HasComponent<Deleted>(node)) return "deleted-node";
+        if (EntityManager.HasComponent<Temp>(node)) return "preview-node";
+        // Hidden is a rendering/preview flag on the REAL road, not a manual
+        // connection setting. Like Game.Net.EdgeIterator's permanent-node
+        // branch, read the committed entity even when its preview hides it.
+        if (HasEffectiveOverrides(node) && !CanUpgradeAutomatic(node))
+            return "existing-connection-settings";
         using var types = EntityManager.GetComponentTypes(node, Allocator.Temp);
         foreach (var type in types)
-            if (type.GetManagedType()?.Name == "CustomLaneDirection") return true;
-        return false;
+            if (type.GetManagedType()?.Name == "CustomLaneDirection") return "manual-lane-directions";
+        return null;
     }
 
     private bool CanUpgradeAutomatic(Entity node)
@@ -350,7 +355,8 @@ public partial class BalanceSystem : GameSystemBase
 
     private bool TryBalance(Entity node)
     {
-        if (Protected(node)) return Reject("protected-or-unavailable", node.ToString());
+        string protection = ProtectionReason(node);
+        if (protection != null) return Reject(protection, node.ToString());
         if (!EntityManager.HasBuffer<ConnectedEdge>(node) || !EntityManager.HasBuffer<SubLane>(node)) return Reject("missing-node-buffers", node.ToString());
         var attached = EntityManager.GetBuffer<ConnectedEdge>(node, true);
         if (attached.Length < 3 || attached.Length > 4) return Reject("not-3-or-4-arm", $"{node}, edges={attached.Length}");

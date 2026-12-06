@@ -57,7 +57,7 @@ public partial class BalanceSystem
     internal void CaptureCommittedNode(Entity node)
     {
         if (!EntityManager.Exists(node) || !EntityManager.HasComponent<Node>(node) ||
-            EntityManager.HasComponent<Temp>(node) || EntityManager.HasComponent<Deleted>(node) || EntityManager.HasComponent<Hidden>(node)) return;
+            EntityManager.HasComponent<Temp>(node) || EntityManager.HasComponent<Deleted>(node)) return;
         // A previously automatic T-junction must not retain a stale three-arm
         // preset after the next road commits a fourth arm. Only data proved
         // untouched BEFORE this exact road Apply may be retired here.
