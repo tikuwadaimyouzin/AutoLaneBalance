@@ -191,9 +191,12 @@ var rail = Game.Pathfind.PathMethod.Track;
 Check(MixedLanePolicy.Classify(LaneFlags.Road) == LaneKind.General, "normal road classified");
 Check(MixedLanePolicy.Classify(LaneFlags.Road | LaneFlags.PublicOnly) == LaneKind.Bus, "bus-only lane classified");
 Check(MixedLanePolicy.Classify(LaneFlags.Road | LaneFlags.BicyclesOnly) == LaneKind.Bicycle, "bike-only lane classified");
-foreach (var flags in new[] { LaneFlags.Track, LaneFlags.Track | LaneFlags.Road, LaneFlags.Track | LaneFlags.Road | LaneFlags.PublicOnly,
-    LaneFlags.Track | LaneFlags.Road | LaneFlags.BicyclesOnly, LaneFlags.Road | LaneFlags.Twoway, LaneFlags.Road | LaneFlags.FindAnchor })
-    Check(MixedLanePolicy.Classify(flags) == LaneKind.Preserved, "rails, shared tram/bus, two-way and anchored lanes preserve topology");
+foreach (var flags in new[] { LaneFlags.Track, LaneFlags.Road | LaneFlags.Twoway, LaneFlags.Road | LaneFlags.FindAnchor,
+    LaneFlags.Road | LaneFlags.Track | LaneFlags.Twoway, LaneFlags.Road | LaneFlags.Track | LaneFlags.FindAnchor })
+    Check(MixedLanePolicy.Classify(flags) == LaneKind.Preserved, "pure rails, two-way and anchored lanes preserve topology");
+Check(MixedLanePolicy.Classify(LaneFlags.Road | LaneFlags.Track) == LaneKind.General, "shared tram lane participates in general road balance");
+Check(MixedLanePolicy.Classify(LaneFlags.Road | LaneFlags.Track | LaneFlags.PublicOnly) == LaneKind.Bus, "shared tram/bus road use remains bus-only");
+Check(MixedLanePolicy.Classify(LaneFlags.Road | LaneFlags.Track | LaneFlags.BicyclesOnly) == LaneKind.Bicycle, "track flag does not erase bicycle restriction");
 foreach (LaneKind source in Enum.GetValues<LaneKind>())
 foreach (LaneKind target in Enum.GetValues<LaneKind>())
 {
@@ -213,6 +216,66 @@ Check(MixedLanePolicy.PermittedMethods(road, true) == 0, "forbidden road path no
 Check(MixedLanePolicy.MergeUnsafe(road, true, rail, false), "merging tram record cannot make unsafe road connection safe");
 Check(MixedLanePolicy.MergeUnsafe(rail, false, road, true), "road unsafe flag retained in either record order");
 Check(!MixedLanePolicy.MergeUnsafe(road, true, road, false), "existing safe parallel road path retained");
+
+// Regression for shared lanes: split the original connection's methods before
+// planning road paths, then combine equal endpoints like the runtime adapter.
+Check(MixedLanePolicy.RedistributedMethods(LaneKind.General, LaneKind.General, road | rail) == road,
+    "shared car/tram connection redistributes its road use only");
+Check(MixedLanePolicy.RedistributedMethods(LaneKind.Bus, LaneKind.Bus, road | rail) == road,
+    "shared bus/tram connection redistributes its bus use only");
+Check(MixedLanePolicy.RedistributedMethods(LaneKind.General, LaneKind.Bus, road | rail) == 0,
+    "bus entry restrictions and their track paths remain unchanged");
+Check(MixedLanePolicy.RedistributedMethods(LaneKind.General, LaneKind.General, rail) == 0,
+    "pure track connection never invents a road movement");
+int sharedLayouts = 0;
+foreach (LaneKind kind in new[] { LaneKind.General, LaneKind.Bus, LaneKind.Bicycle })
+for (int a = 1; a <= 7; a++)
+for (int b = 1; b <= 7; b++)
+foreach (bool reverseTrackSide in new[] { false, true })
+{
+    var specs = Cross(a,b,a,b);
+    var expected = JunctionPlan.Build(specs);
+    var actual = new Dictionary<(int,int,int,int), Game.Pathfind.PathMethod>();
+    var fixedTracks = new HashSet<(int,int,int,int)>();
+    void Add((int,int,int,int) key, Game.Pathfind.PathMethod methods)
+    {
+        actual.TryGetValue(key, out var old);
+        actual[key] = old | methods;
+    }
+    var mode = kind == LaneKind.Bicycle ? bike : road;
+    var roadFlags = LaneFlags.Road | (kind == LaneKind.Bus ? LaneFlags.PublicOnly :
+        kind == LaneKind.Bicycle ? LaneFlags.BicyclesOnly : (LaneFlags)0);
+    foreach (var movement in specs)
+    {
+        int trackSource = reverseTrackSide ? movement.SourceLanes - 1 : 0;
+        int trackTarget = reverseTrackSide ? movement.TargetLanes - 1 : 0;
+        // Every lane keeps its road class regardless of which side has rails.
+        for (int lane = 0; lane < movement.SourceLanes; lane++)
+            Check(MixedLanePolicy.Classify(roadFlags | (lane == trackSource ? LaneFlags.Track : (LaneFlags)0)) == kind,
+                "shared lane is counted in the complete directional source band");
+        for (int lane = 0; lane < movement.TargetLanes; lane++)
+            Check(MixedLanePolicy.Classify(roadFlags | (lane == trackTarget ? LaneFlags.Track : (LaneFlags)0)) == kind,
+                "shared lane remains a reachable destination");
+        var key = (movement.Source, trackSource, movement.Target, trackTarget);
+        var originalMethods = mode | rail;
+        var redistributed = MixedLanePolicy.RedistributedMethods(kind, kind, originalMethods);
+        Check(redistributed == mode, "road use enters the planner even on a shared node path");
+        Add(key, originalMethods & ~redistributed);
+        fixedTracks.Add(key);
+    }
+    foreach (var pair in expected)
+    {
+        var movement = specs[pair.Movement];
+        Add((movement.Source,pair.Source,movement.Target,pair.Target), mode);
+    }
+    var expectedRoads = expected.Select(pair => (specs[pair.Movement].Source,pair.Source,specs[pair.Movement].Target,pair.Target)).ToHashSet();
+    Check(actual.Where(kv => (kv.Value & mode) != 0).Select(kv => kv.Key).ToHashSet().SetEquals(expectedRoads),
+        "all road paths match the full-width plan, without leftover vanilla road paths");
+    Check(actual.Where(kv => (kv.Value & rail) != 0).Select(kv => kv.Key).ToHashSet().SetEquals(fixedTracks),
+        "exact original track graph survives, with no track path added or removed");
+    sharedLayouts++;
+}
+Console.WriteLine($"PASS {sharedLayouts} shared-track layouts: 1..7 widths, both track sides, car/bus/bicycle road roles, full road graph and unchanged track graph.");
 
 int modalLayouts = 0;
 foreach (var kind in new[] { LaneKind.General, LaneKind.Bus, LaneKind.Bicycle })

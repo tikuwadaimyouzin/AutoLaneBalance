@@ -9,9 +9,10 @@ public static class MixedLanePolicy
 {
     public static LaneKind Classify(LaneFlags flags)
     {
-        // Fixed rails, bidirectional lanes and anchored paths keep their topology.
+        // Classify the ROAD use of a lane. Shared tram tracks do not remove
+        // its car/bus/bicycle role; Track paths are preserved separately.
         if ((flags & LaneFlags.Road) == 0 ||
-            (flags & (LaneFlags.Track | LaneFlags.Twoway | LaneFlags.FindAnchor)) != 0) return LaneKind.Preserved;
+            (flags & (LaneFlags.Twoway | LaneFlags.FindAnchor)) != 0) return LaneKind.Preserved;
         if ((flags & LaneFlags.BicyclesOnly) != 0) return LaneKind.Bicycle;
         if ((flags & LaneFlags.PublicOnly) != 0) return LaneKind.Bus;
         return LaneKind.General;
@@ -21,6 +22,14 @@ public static class MixedLanePolicy
         source == target && source != LaneKind.Preserved &&
         (methods & PathMethod.Track) == 0 &&
         (methods & (source == LaneKind.Bicycle ? PathMethod.Bicycle : PathMethod.Road)) != 0;
+
+    // Split by transport method, not by the presence of rails on the lane.
+    // Only road/bicycle methods can be redistributed; track paths remain fixed.
+    public static PathMethod RedistributedMethods(LaneKind source, LaneKind target, PathMethod methods)
+    {
+        PathMethod roadMethods = methods & (PathMethod.Road | PathMethod.Bicycle);
+        return CanBalance(source, target, roadMethods) ? roadMethods : 0;
+    }
 
     public static PathMethod PermittedMethods(PathMethod methods, bool roadForbidden) =>
         roadForbidden ? methods & PathMethod.Track : methods & (PathMethod.Road | PathMethod.Bicycle | PathMethod.Track);
