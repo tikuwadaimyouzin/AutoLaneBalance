@@ -7,5 +7,7 @@
   "detailedLogging.label": "Registro detallado",
   "detailedLogging.description": "Registra la distribución de carriles por dirección y las vías seleccionadas para diagnosticar problemas.",
   "scanExisting.label": "Volver a analizar los cruces existentes",
-  "scanExisting.description": "La distribución automática debe estar activada. Los resultados se guardan en Logs/AutoLaneBalance.log."
+  "scanExisting.description": "La distribución automática debe estar activada. Los resultados se guardan en Logs/AutoLaneBalance.log.",
+  "restoreVanilla.label": "Restaurar conexiones originales",
+  "restoreVanilla.description": "Desactiva primero la distribución automática. Solo se restauran las conexiones automáticas sin modificar; se conservan los cambios manuales. Se puede usar una vez hasta reiniciar el juego, volver a cargar una ciudad o volver a activar la distribución automática."
 }

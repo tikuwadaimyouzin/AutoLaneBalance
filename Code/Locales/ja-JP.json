@@ -7,5 +7,7 @@
   "detailedLogging.label": "詳細ログ",
   "detailedLogging.description": "問題調査用に方向別の車線配分や選択した道路の情報を記録します。",
   "scanExisting.label": "既存交差点を再走査",
-  "scanExisting.description": "自動配分が有効な場合のみ実行できます。結果は Logs/AutoLaneBalance.log に記録します。"
+  "scanExisting.description": "自動配分が有効な場合のみ実行できます。結果は Logs/AutoLaneBalance.log に記録します。",
+  "restoreVanilla.label": "Vanillaに戻す",
+  "restoreVanilla.description": "自動配分を無効にしてから実行してください。自動配分の記録と一致する未編集の接続だけをバニラに戻し、手動変更は保護します。一度実行すると、ゲームを再起動するか、都市を再読み込みするか、自動配分を再び有効にするまで使用できません。"
 }

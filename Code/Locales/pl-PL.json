@@ -7,5 +7,7 @@
   "detailedLogging.label": "Szczegółowy dziennik",
   "detailedLogging.description": "Zapisuje przydział pasów dla poszczególnych kierunków oraz wybrane drogi na potrzeby diagnostyki.",
   "scanExisting.label": "Ponownie sprawdź istniejące skrzyżowania",
-  "scanExisting.description": "Automatyczny przydział musi być włączony. Wyniki są zapisywane w Logs/AutoLaneBalance.log."
+  "scanExisting.description": "Automatyczny przydział musi być włączony. Wyniki są zapisywane w Logs/AutoLaneBalance.log.",
+  "restoreVanilla.label": "Przywróć połączenia podstawowe",
+  "restoreVanilla.description": "Najpierw wyłącz automatyczny podział pasów. Przywracane są tylko niezmienione połączenia automatyczne; ręczne zmiany są zachowywane. Można użyć raz, do ponownego uruchomienia gry, ponownego wczytania miasta lub ponownego włączenia automatycznego podziału."
 }

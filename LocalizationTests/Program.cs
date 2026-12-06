@@ -9,7 +9,7 @@ var expectedLocales=new[]{"en-US","de-DE","es-ES","fr-FR","it-IT","ja-JP","ko-KR
 var resources=assembly.GetManifestResourceNames().Where(n=>n.StartsWith(TranslationCatalog.ResourcePrefix)).ToArray();
 Check(resources.Length==expectedLocales.Length,"all twelve native game languages embedded, without satellite assemblies");
 var keys=new[]{"settings.title","settings.tab","settings.group","enabled.label","enabled.description",
-    "detailedLogging.label","detailedLogging.description","scanExisting.label","scanExisting.description"};
+    "detailedLogging.label","detailedLogging.description","scanExisting.label","scanExisting.description","restoreVanilla.label","restoreVanilla.description"};
 Check(catalog.English.Keys.ToHashSet().SetEquals(keys),"English contains exactly the current settings keys");
 foreach(string locale in expectedLocales)
 {
@@ -51,4 +51,4 @@ int opens=0;
 var once=new TranslationCatalog(new[]{"en-US","ja-JP"},id=>{opens++;return Bytes(id=="en-US"?english:"{\"one\":\"日本語\"}");});
 for(int i=0;i<100;i++) { once.GetEntries("ja-JP"); once.GetEntries("unknown"); }
 Check(opens==2,"changing/looking up language performs no additional I/O");
-Console.WriteLine("PASS localization: 12 complete embedded languages / 9 settings keys; unsupported, missing, blank, null and malformed English fallbacks; UTF-8 and case handling; no repeated I/O.");
+Console.WriteLine("PASS localization: 12 complete embedded languages / 11 settings keys; unsupported, missing, blank, null and malformed English fallbacks; UTF-8 and case handling; no repeated I/O.");

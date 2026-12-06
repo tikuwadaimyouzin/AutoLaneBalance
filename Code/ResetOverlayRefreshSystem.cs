@@ -30,7 +30,7 @@ public partial class ResetOverlayRefreshSystem : GameSystemBase
         if (balance == null || balance.OverlayRefresh == Entity.Null) return;
         Entity node = balance.OverlayRefresh;
         balance.OverlayRefresh = Entity.Null;
-        if (Mod.Settings == null || !Mod.Settings.Enabled ||
+        if (Mod.Settings == null ||
             !(World.GetOrCreateSystemManaged<ToolSystem>().activeTool is LaneConnectorToolSystem tool) || tool.SelectedNode != node) return;
         // This is an explicit reset-only structural operation, once per reset.
         EntityManager.CompleteAllTrackedJobs();

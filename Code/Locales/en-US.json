@@ -7,5 +7,7 @@
   "detailedLogging.label": "Detailed logging",
   "detailedLogging.description": "Record per-direction lane allocations and selected roads for troubleshooting.",
   "scanExisting.label": "Rescan existing intersections",
-  "scanExisting.description": "Requires automatic balancing to be enabled. Results are written to Logs/AutoLaneBalance.log."
+  "scanExisting.description": "Requires automatic balancing to be enabled. Results are written to Logs/AutoLaneBalance.log.",
+  "restoreVanilla.label": "Restore vanilla connections",
+  "restoreVanilla.description": "Disable automatic balancing first. Restore only unchanged automatic connections; manual edits are preserved. Can be used once until you restart the game, reload a city or enable automatic balancing again."
 }

@@ -7,5 +7,7 @@
   "detailedLogging.label": "Registro dettagliato",
   "detailedLogging.description": "Registra la distribuzione delle corsie per direzione e le strade selezionate per la diagnosi dei problemi.",
   "scanExisting.label": "Analizza di nuovo gli incroci esistenti",
-  "scanExisting.description": "La distribuzione automatica deve essere abilitata. I risultati vengono salvati in Logs/AutoLaneBalance.log."
+  "scanExisting.description": "La distribuzione automatica deve essere abilitata. I risultati vengono salvati in Logs/AutoLaneBalance.log.",
+  "restoreVanilla.label": "Ripristina le connessioni originali",
+  "restoreVanilla.description": "Disattiva prima la distribuzione automatica. Ripristina solo le connessioni automatiche non modificate; le modifiche manuali vengono conservate. Utilizzabile una volta fino al riavvio del gioco, al ricaricamento di una città o alla riattivazione della distribuzione automatica."
 }

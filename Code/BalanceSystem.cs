@@ -23,7 +23,7 @@ public partial class BalanceSystem : GameSystemBase
     private readonly Dictionary<EntityArchetype, bool> manualDirectionArchetypes = new();
     private readonly Dictionary<Entity, ModifiedLaneConnections> snapshotSources = new();
     private readonly HashSet<Entity> snapshotChildren = new();
-    private EntityQuery allNodes;
+    private EntityQuery allNodes, automaticNodes;
     private Entity lastTrafficSelection;
     private EntityQuery actionOverlay;
     private readonly ResetRebalanceGate<Entity> resetGate = new();
@@ -44,6 +44,9 @@ public partial class BalanceSystem : GameSystemBase
         base.OnCreate();
         tools = World.GetOrCreateSystemManaged<ToolSystem>();
         actionOverlay = GetEntityQuery(ComponentType.ReadOnly<Traffic.CommonData.ActionOverlayData>(), ComponentType.Exclude<Deleted>());
+        automaticNodes = GetEntityQuery(ComponentType.ReadOnly<AutomaticJunction>(), ComponentType.ReadOnly<AutomaticSource>(),
+            ComponentType.ReadOnly<ModifiedLaneConnections>(), ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<ConnectedEdge>(),
+            ComponentType.Exclude<Temp>(), ComponentType.Exclude<Deleted>());
         allNodes = GetEntityQuery(ComponentType.ReadOnly<Node>(), ComponentType.ReadOnly<ConnectedEdge>(),
             ComponentType.ReadOnly<SubLane>(), ComponentType.Exclude<Temp>(), ComponentType.Exclude<Deleted>());
 
@@ -55,14 +58,24 @@ public partial class BalanceSystem : GameSystemBase
         manualDirectionArchetypes.Clear(); snapshotSources.Clear(); snapshotChildren.Clear();
         pending.Clear(); retries.Clear(); ClearGenerationTracking(); roadCommit.Clear(); fakePrefab = Entity.Null; lastTrafficSelection = Entity.Null;
         resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null;
+        Mod.VanillaRestore.Reset();
         loaded = mode == GameMode.Game;
+        Mod.CityLoaded = loaded;
         wasEnabled = false; applied = skipped = 0; skipReasons.Clear();
     }
 
     protected override void OnUpdate()
     {
         bool enabled = loaded && Mod.Settings != null && Mod.Settings.Enabled;
-        if (!enabled) { pending.Clear(); retries.Clear(); ClearGenerationTracking(); roadCommit.Clear(); resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null; wasEnabled = false; return; }
+        if (!enabled)
+        {
+            pending.Clear(); retries.Clear(); ClearGenerationTracking(); roadCommit.Clear();
+            resetGate.Clear(); selectedVanillaGate.Clear(); OverlayRefresh = Entity.Null; wasEnabled = false;
+            if (loaded && Mod.Settings != null) ProcessVanillaRestore();
+            else Mod.VanillaRestore.Cancel();
+            return;
+        }
+        if (Mod.VanillaRestore.Used) Mod.VanillaRestore.Reset();
         if (fakePrefab == Entity.Null)
         {
             prefabs ??= World.GetOrCreateSystemManaged<PrefabSystem>();

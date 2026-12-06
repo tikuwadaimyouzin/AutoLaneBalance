@@ -7,5 +7,7 @@
   "detailedLogging.label": "Journalisation détaillée",
   "detailedLogging.description": "Enregistre la répartition des voies par direction et les routes sélectionnées pour faciliter le diagnostic.",
   "scanExisting.label": "Réexaminer les intersections existantes",
-  "scanExisting.description": "La répartition automatique doit être activée. Les résultats sont enregistrés dans Logs/AutoLaneBalance.log."
+  "scanExisting.description": "La répartition automatique doit être activée. Les résultats sont enregistrés dans Logs/AutoLaneBalance.log.",
+  "restoreVanilla.label": "Rétablir les connexions du jeu de base",
+  "restoreVanilla.description": "Désactivez d’abord la répartition automatique. Seules les connexions automatiques non modifiées sont réinitialisées ; les modifications manuelles sont conservées. Utilisable une fois, jusqu’au redémarrage du jeu, au rechargement d’une ville ou à la réactivation de la répartition automatique."
 }

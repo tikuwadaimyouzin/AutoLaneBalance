@@ -7,5 +7,7 @@
   "detailedLogging.label": "詳細記錄",
   "detailedLogging.description": "記錄各方向的車道分配與所選道路的資訊，以便排查問題。",
   "scanExisting.label": "重新掃描現有路口",
-  "scanExisting.description": "需要先啟用自動分配。結果會寫入 Logs/AutoLaneBalance.log。"
+  "scanExisting.description": "需要先啟用自動分配。結果會寫入 Logs/AutoLaneBalance.log。",
+  "restoreVanilla.label": "恢復原版連接",
+  "restoreVanilla.description": "請先關閉自動車道分配。僅恢復未經修改的自動連接，保留手動變更。每次只能執行一次，重新啟動遊戲、重新載入城市或重新啟用自動分配後才能再次使用。"
 }

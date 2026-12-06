@@ -981,3 +981,40 @@ foreach(int width in new[]{1,2,3,4,5,6,7})
     }
 }
 Console.WriteLine($"PASS {dedicatedLeftCases} dedicated-left layouts: two-way scope, 1/2-lane exemptions, 3..7 widths, four rotations, full destination coverage, right sharing and motor-road adapter.");
+
+// Explicit restore must never restart itself or accept repeated clicks.
+var restore = new VanillaRestoreQueue<int>();
+restore.Request(false, false);
+Check(!restore.Used && !restore.Requested, "no restore request outside a city");
+restore.Request(true, true);
+Check(!restore.Used && !restore.Requested, "no restore request while automatic balancing is enabled");
+restore.Request(true, false);
+restore.Request(true, false);
+Check(restore.Requested && restore.Used, "first click latches and duplicate click has no effect");
+Check(restore.Begin(Enumerable.Range(0, 33)), "one snapshot accepted");
+Check(!restore.Begin(new[]{999}), "duplicate start cannot replenish the snapshot");
+var taken = new List<int>();
+for (int frame = 0; frame < 10; frame++)
+{
+    int batch = Math.Min(8, restore.Count);
+    for (int i = 0; i < batch; i++)
+    {
+        Check(restore.TryTake(out int item), "captured restore item is available");
+        taken.Add(item);
+        restore.Request(true, false); // repeated clicks while running
+    }
+}
+Check(taken.SequenceEqual(Enumerable.Range(0,33)) && restore.Count == 0, "finite snapshot processed exactly once in bounded batches");
+restore.Request(true,false);
+Check(!restore.Requested && !restore.TryTake(out _), "completion does not unlock or restart restoration");
+restore.Cancel();
+restore.Request(true,false);
+Check(!restore.Requested && restore.Used, "cancelling work alone does not unlock the button");
+restore.Reset(); // city reloaded, automatic balancing enabled again, or game restarted
+restore.Request(true,false);
+Check(restore.Begin(Array.Empty<int>()) && restore.Used, "new enable cycle accepts one request even with no candidates");
+restore.Request(true,false);
+Check(!restore.Requested, "zero candidates still consumes the one-shot button");
+restore.Reset(); restore.Request(true,false); restore.Begin(new[]{1,2,3}); restore.Reset();
+Check(restore.Count==0 && !restore.Requested && !restore.Used, "re-enabling cancels remaining restoration and resets the latch");
+Console.WriteLine("PASS vanilla restore: finite snapshot, bounded batches, duplicate click/start protection, empty completion, cancellation latch and city-load/enable-cycle reset.");

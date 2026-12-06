@@ -7,5 +7,7 @@
   "detailedLogging.label": "Detaillierte Protokollierung",
   "detailedLogging.description": "Protokolliert die Fahrstreifenverteilung je Fahrtrichtung und ausgewählte Straßen zur Fehleranalyse.",
   "scanExisting.label": "Vorhandene Kreuzungen erneut prüfen",
-  "scanExisting.description": "Die automatische Verteilung muss aktiviert sein. Ergebnisse werden in Logs/AutoLaneBalance.log gespeichert."
+  "scanExisting.description": "Die automatische Verteilung muss aktiviert sein. Ergebnisse werden in Logs/AutoLaneBalance.log gespeichert.",
+  "restoreVanilla.label": "Standardverbindungen wiederherstellen",
+  "restoreVanilla.description": "Zuerst den automatischen Spurausgleich deaktivieren. Nur unveränderte automatische Verbindungen werden zurückgesetzt; manuelle Änderungen bleiben erhalten. Einmal nutzbar, bis das Spiel neu gestartet, eine Stadt neu geladen oder der automatische Ausgleich wieder aktiviert wird."
 }

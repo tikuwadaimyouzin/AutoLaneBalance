@@ -7,5 +7,7 @@
   "detailedLogging.label": "Registro detalhado",
   "detailedLogging.description": "Registra a distribuição de faixas por direção e as vias selecionadas para diagnosticar problemas.",
   "scanExisting.label": "Analisar novamente os cruzamentos existentes",
-  "scanExisting.description": "A distribuição automática deve estar ativada. Os resultados são gravados em Logs/AutoLaneBalance.log."
+  "scanExisting.description": "A distribuição automática deve estar ativada. Os resultados são gravados em Logs/AutoLaneBalance.log.",
+  "restoreVanilla.label": "Restaurar conexões originais",
+  "restoreVanilla.description": "Desative primeiro a distribuição automática. Restaura apenas conexões automáticas não alteradas; as edições manuais são preservadas. Pode ser usado uma vez até reiniciar o jogo, recarregar uma cidade ou reativar a distribuição automática."
 }

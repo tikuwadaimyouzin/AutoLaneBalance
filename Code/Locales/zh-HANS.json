@@ -7,5 +7,7 @@
   "detailedLogging.label": "详细日志",
   "detailedLogging.description": "记录各方向的车道分配和选定道路的信息，以便排查问题。",
   "scanExisting.label": "重新扫描现有交叉路口",
-  "scanExisting.description": "需要先启用自动分配。结果将写入 Logs/AutoLaneBalance.log。"
+  "scanExisting.description": "需要先启用自动分配。结果将写入 Logs/AutoLaneBalance.log。",
+  "restoreVanilla.label": "恢复原版连接",
+  "restoreVanilla.description": "请先关闭自动车道分配。仅恢复未经修改的自动连接，保留手动更改。每次只能执行一次，重启游戏、重新载入城市或重新启用自动分配后才能再次使用。"
 }

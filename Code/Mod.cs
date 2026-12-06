@@ -13,6 +13,8 @@ public sealed class Mod : IMod
     private Localization.LocalizationRegistration localization;
     internal static Options Settings;
     internal static bool ScanRequested;
+    internal static bool CityLoaded;
+    internal static readonly VanillaRestoreQueue<Unity.Entities.Entity> VanillaRestore = new();
     internal static bool Verbose => Settings != null && Settings.DetailedLogging;
     public void OnLoad(UpdateSystem updateSystem)
     {
@@ -43,5 +45,5 @@ public sealed class Mod : IMod
         updateSystem.UpdateBefore<ResetOverlayRefreshSystem, Traffic.Systems.LaneConnections.GenerateConnectorsSystem>(SystemUpdatePhase.Modification5);
         Log.Info($"Loaded AutoLaneBalance {typeof(Mod).Assembly.GetName().Version}. Enabled={Settings.Enabled}, detailedLogging={Settings.DetailedLogging}. Existing manual connections are protected.");
     }
-    public void OnDispose() { localization?.Dispose(); localization = null; Settings?.UnregisterInOptionsUI(); Settings = null; Log.Info("Disposed; generated connections remain Traffic data."); }
+    public void OnDispose() { CityLoaded = false; VanillaRestore.Reset(); localization?.Dispose(); localization = null; Settings?.UnregisterInOptionsUI(); Settings = null; Log.Info("Disposed; generated connections remain Traffic data."); }
 }
