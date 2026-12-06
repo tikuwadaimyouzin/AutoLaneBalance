@@ -51,7 +51,7 @@ Set-Location 'G:\CS2mod\AutoLaneBalance\Code'
 ### 4. 公開ページを確認してMod IDを保存する
 
 [Paradox Mods](https://mods.paradoxplaza.com/games/cities_skylines_2)で、自分のアカウントの公開Modを開きます。
-サムネイル・バージョン0.5.1・Trafficの依存関係・GitHubリンクが正しいことを確認します。
+サムネイル・バージョン0.5.5・スクリーンショット2枚・Trafficの依存関係・GitHubリンクが正しいことを確認します。
 
 次に `G:\CS2mod\AutoLaneBalance\Code\Properties\PublishConfiguration.xml` をテキストエディターで開き、`<Publish>` の直下へ次の1行を追加します。`123456`は手順3で表示された実際の数字に置き換えます。
 
@@ -104,3 +104,7 @@ Set-Location 'G:\CS2mod\AutoLaneBalance\Code'
 `Dependency`要素の`Version`はParadox Mods内の配布版番号です。表示上のバージョン番号ではありません。Traffic 0.2.14は配布版番号30のため、`Version="30"`と指定します。`Version="0.2.14"`は誤りです。Trafficを更新する場合は対応する配布版番号を確認して変更してください。
 
 公開名の`[ALPHA]`と説明文冒頭でアルファ版を表示します。ゲームの公式タグ一覧にはAlphaタグがないため、未対応のタグは追加せず`Code Mod`タグを使います。
+
+## 掲載画像のサイズ
+
+Paradox Modsの掲載画像は1枚2.1 MB以下にしてください。一方通行のスクリーンショットは、元のPNGを残し、同じ解像度の高画質JPEGを掲載用に指定しています。

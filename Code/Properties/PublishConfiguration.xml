@@ -1,7 +1,7 @@
 <Publish>
   <ModId Value="170969" />
   <DisplayName Value="Auto lane balance [ALPHA]" />
-  <ShortDescription Value="ALPHA: Automatic lane distribution for one-way, two-way and mixed intersections. Requires Traffic 0.2.14." />
+  <ShortDescription Value="ALPHA: Automatic lane balancing at intersections. Requires Traffic 0.2.14." />
   <LongDescription># Auto lane balance [ALPHA]
 
 Automatically distribute lane connections at intersections instead of connecting several traffic streams to the same destination lane. AutoLaneBalance uses [Traffic](https://mods.paradoxplaza.com/mods/80095/Windows) to create the connections, while keeping existing manual settings protected.
@@ -72,7 +72,7 @@ Untouched automatic layouts can be updated by later AutoLaneBalance versions. Ma
 
 Report issues on [GitHub Issues](https://github.com/tikuwadaimyouzin/AutoLaneBalance/issues). Include the road types and lane counts, steps to reproduce, other relevant traffic mods, and a screenshot of Traffic's lane connections. Enable **Detailed logging** when reproducing the problem.
 
-Logs are under `%USERPROFILE%\AppData\LocalLow\Colossal Order\Cities Skylines II`:
+In the Cities: Skylines II local user data folder, include these logs:
 
 - `Logs/AutoLaneBalance.log`
 - `Logs/Traffic.Mod.log`
@@ -119,7 +119,7 @@ Logs are under `%USERPROFILE%\AppData\LocalLow\Colossal Order\Cities Skylines II
   <ModVersion Value="0.5.5" />
   <GameVersion Value="1.7.*" />
   <Thumbnail Value="Properties/Thumbnail.png" />
-  <Screenshot Value="Properties/Screenshots/OneWay-Intersection.png" />
+  <Screenshot Value="Properties/Screenshots/OneWay-Intersection.jpg" />
   <Screenshot Value="Properties/Screenshots/Mixed-Intersection.png" />
   <Tag Value="Code Mod" />
   <!-- Paradox Mods revision 30 is Traffic 0.2.14; Version is the distribution revision, not the display version. -->
