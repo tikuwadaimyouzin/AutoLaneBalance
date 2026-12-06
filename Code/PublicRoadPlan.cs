@@ -10,10 +10,10 @@ public sealed class PublicRoadMovement
 {
     public readonly int Source, Target;
     public readonly double Angle;
-    public readonly bool ShareFractional;
+    public readonly bool ShareFractional, ExclusiveLeft;
     public readonly LaneKind[] Sources, Targets;
-    public PublicRoadMovement(int source, int target, double angle, LaneKind[] sources, LaneKind[] targets, bool shareFractional = false)
-    { Source = source; Target = target; Angle = angle; Sources = sources; Targets = targets; ShareFractional = shareFractional; }
+    public PublicRoadMovement(int source, int target, double angle, LaneKind[] sources, LaneKind[] targets, bool shareFractional = false, bool exclusiveLeft = false)
+    { Source = source; Target = target; Angle = angle; Sources = sources; Targets = targets; ShareFractional = shareFractional; ExclusiveLeft = exclusiveLeft; }
 }
 
 public static class PublicRoadPlan
@@ -30,7 +30,7 @@ public static class PublicRoadPlan
             var m = movements[i];
             Validate(m.Sources); Validate(m.Targets);
             foreach (var kind in m.Sources) if (kind == LaneKind.Bus) hasBusSource = true;
-            specs[i] = new MovementSpec(m.Source, m.Target, m.Sources.Length, m.Targets.Length, m.Angle, m.ShareFractional);
+            specs[i] = new MovementSpec(m.Source, m.Target, m.Sources.Length, m.Targets.Length, m.Angle, m.ShareFractional, m.ExclusiveLeft);
         }
         var result = JunctionPlan.Build(specs);
         if (!hasBusSource) return result;

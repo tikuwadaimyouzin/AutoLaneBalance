@@ -923,3 +923,61 @@ for(int absent=0;absent<4;absent++)
     ValidateJunction(afterDeletion);
 }
 Console.WriteLine("PASS bulldozer road lifecycle: Apply vs preview/manual exclusion, immediate work, protected manual edits, independent delete/rebuild transactions and two-way 4-arm/3-arm graphs.");
+
+int dedicatedLeftCases=0;
+for(int incoming=1;incoming<=7;incoming++)
+for(int throughWidth=1;throughWidth<=7;throughWidth++)
+for(int leftWidth=1;leftWidth<=7;leftWidth++)
+{
+    bool exclusive=LaneRolePolicy.ExclusiveLeftTurn(incoming,true,true,Math.PI/2);
+    Check(exclusive==(incoming>=3),"one/two incoming lanes keep sharing; three or more can dedicate left");
+    var two=new[]{new MovementSpec(0,1,incoming,leftWidth,Math.PI/2,true,exclusive),new MovementSpec(0,2,incoming,throughWidth,0,true)};
+    for(int rightWidth=0;rightWidth<=7;rightWidth++)
+    {
+        var specs=rightWidth==0 ? two : two.Concat(new[]{new MovementSpec(0,3,incoming,rightWidth,-Math.PI/2,true)}).ToArray();
+        var plan=JunctionPlan.Build(specs);
+        ValidateJunction(specs);
+        var lefts=plan.Where(p=>p.Movement==0).Select(p=>p.Source).ToHashSet();
+        var others=plan.Where(p=>p.Movement!=0).Select(p=>p.Source).ToHashSet();
+        if(exclusive) Check(!lefts.Overlaps(others),"dedicated left never shares any other movement");
+        else
+        {
+            var baseline=specs.Select(m=>new MovementSpec(m.Source,m.Target,m.SourceLanes,m.TargetLanes,m.Angle,m.ShareFractional)).ToArray();
+            Check(plan.Select(p=>(p.Movement,p.Source,p.Target,p.Unsafe)).SequenceEqual(JunctionPlan.Build(baseline).Select(p=>(p.Movement,p.Source,p.Target,p.Unsafe))),
+                "small one/two-lane roads exactly retain their old sharing and paths");
+        }
+        var publicSpecs=specs.Select(m=>new PublicRoadMovement(m.Source,m.Target,m.Angle,
+            Enumerable.Repeat(LaneKind.General,m.SourceLanes).ToArray(),Enumerable.Repeat(LaneKind.General,m.TargetLanes).ToArray(),m.ShareFractional,m.ExclusiveLeft)).ToArray();
+        Check(PublicRoadPlan.Build(publicSpecs).Select(p=>(p.Movement,p.Source,p.Target,p.Unsafe)).SequenceEqual(plan.Select(p=>(p.Movement,p.Source,p.Target,p.Unsafe))),
+            "public-road adapter forwards dedicated-left policy");
+        dedicatedLeftCases++;
+    }
+}
+foreach(bool fromTwoWay in new[]{false,true})
+foreach(bool toTwoWay in new[]{false,true})
+foreach(double angle in new[]{-Math.PI/2,0,Math.PI/6,Math.PI/2})
+    Check(LaneRolePolicy.ExclusiveLeftTurn(4,fromTwoWay,toTwoWay,angle)==(fromTwoWay&&toTwoWay&&angle>Math.PI/4),
+        "policy is scoped to a left turn from a two-way source into a two-way destination");
+var dedicatedFour=new[]{new MovementSpec(0,1,4,4,Math.PI/2,true,true),new MovementSpec(0,2,4,4,0,true),new MovementSpec(0,3,4,4,-Math.PI/2,true)};
+var dedicatedFourPlan=JunctionPlan.Build(dedicatedFour);
+var dedicatedFourRoles=Enumerable.Range(0,4).Select(l=>dedicatedFourPlan.Where(p=>p.Source==l).Select(p=>1<<p.Movement).Distinct().Aggregate(0,(a,b)=>a|b)).ToArray();
+Check(dedicatedFourRoles.SequenceEqual(new[]{1,2,2,6}),"screenshot 4+4 two-way: left only / straight / straight / straight+right");
+var dedicatedThree=new[]{new MovementSpec(0,1,3,3,Math.PI/2,true,true),new MovementSpec(0,2,3,3,0,true),new MovementSpec(0,3,3,3,-Math.PI/2,true)};
+var dedicatedThreePlan=JunctionPlan.Build(dedicatedThree);
+Check(Enumerable.Range(0,3).Select(l=>dedicatedThreePlan.Where(p=>p.Source==l).Select(p=>1<<p.Movement).Distinct().Aggregate(0,(a,b)=>a|b)).SequenceEqual(new[]{1,2,6}),
+    "three incoming lanes: left only / straight / straight+right");
+foreach(int width in new[]{1,2,3,4,5,6,7})
+{
+    var allTwoWay=MixedCross(new[]{width,width,width,width},new[]{width,width,width,width});
+    var scoped=allTwoWay.Select(m=>new MovementSpec(m.Source,m.Target,m.SourceLanes,m.TargetLanes,m.Angle,m.ShareFractional,
+        LaneRolePolicy.ExclusiveLeftTurn(m.SourceLanes,true,true,m.Angle))).ToArray();
+    ValidateJunction(scoped);
+    var graph=JunctionPlan.Build(scoped);
+    if(width>=3) foreach(var left in scoped.Select((m,i)=>(m,i)).Where(x=>x.m.ExclusiveLeft))
+    {
+        var lanes=graph.Where(p=>p.Movement==left.i).Select(p=>p.Source).ToHashSet();
+        Check(!graph.Any(p=>scoped[p.Movement].Source==left.m.Source&&p.Movement!=left.i&&lanes.Contains(p.Source)),
+            "dedicated-left rule applies independently on all four approach orientations");
+    }
+}
+Console.WriteLine($"PASS {dedicatedLeftCases} dedicated-left layouts: two-way scope, 1/2-lane exemptions, 3..7 widths, four rotations, full destination coverage, right sharing and motor-road adapter.");

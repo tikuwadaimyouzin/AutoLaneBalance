@@ -16,7 +16,7 @@ namespace AutoLaneBalance;
 
 public partial class BalanceSystem : GameSystemBase
 {
-    private const int AlgorithmVersion = 15;
+    private const int AlgorithmVersion = 16;
     private const int MaxUpdatesPerFrame = 8;
     private ToolSystem tools;
     private PrefabSystem prefabs;

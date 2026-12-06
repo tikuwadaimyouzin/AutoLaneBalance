@@ -8,9 +8,9 @@ public readonly struct MovementSpec
     public readonly int Source, Target, SourceLanes, TargetLanes;
     // Positive = left, zero = straight, negative = right, in radians.
     public readonly double Angle;
-    public readonly bool ShareFractional;
-    public MovementSpec(int source, int target, int sourceLanes, int targetLanes, double angle, bool shareFractional = false)
-    { Source = source; Target = target; SourceLanes = sourceLanes; TargetLanes = targetLanes; Angle = angle; ShareFractional = shareFractional; }
+    public readonly bool ShareFractional, ExclusiveLeft;
+    public MovementSpec(int source, int target, int sourceLanes, int targetLanes, double angle, bool shareFractional = false, bool exclusiveLeft = false)
+    { Source = source; Target = target; SourceLanes = sourceLanes; TargetLanes = targetLanes; Angle = angle; ShareFractional = shareFractional; ExclusiveLeft = exclusiveLeft; }
 }
 
 public readonly struct LaneAssignment
@@ -71,6 +71,7 @@ public static class JunctionPlan
             var group = new int[size];
             for (int j = i, index = 0; j < count; j++) if (movements[j].Source == source) group[index++] = j;
             Allocate(group, movements[i].SourceLanes, movements, sourceBands);
+            KeepLeftExclusive(group, movements, sourceBands);
         }
         Sort(ids, (a, b) => ComparePriority(movements[a], movements[b]));
         int capacity = 0;
@@ -138,6 +139,28 @@ public static class JunctionPlan
             ordinal++;
         }
         return counts;
+    }
+
+    private static void KeepLeftExclusive(int[] group, IReadOnlyList<MovementSpec> movements, Band[] bands)
+    {
+        foreach (int left in group)
+        {
+            var movement = movements[left];
+            if (!movement.ExclusiveLeft || movement.SourceLanes < 3 || movement.Angle <= 0) continue;
+            int boundary = bands[left].Start + bands[left].Count;
+            foreach (int other in group)
+            {
+                if (other == left) continue;
+                var band = bands[other];
+                if (band.Start >= boundary) continue;
+                // Remove the shared left boundary from through traffic. If a
+                // very narrow receiving band was wholly shared, its one path
+                // moves to the first lane immediately to the right instead.
+                if (boundary < movement.SourceLanes)
+                    bands[other] = new Band(boundary, Math.Max(1, band.Start + band.Count - boundary));
+            }
+            return;
+        }
     }
 
     private static int ComparePriority(MovementSpec a, MovementSpec b)
@@ -228,6 +251,10 @@ public static class JunctionPlan
     {
         if (ordered.Length == 2)
         {
+            // Keep the ordinary integer allocation (remainder favors through)
+            // when this left turn must be dedicated, instead of rounding both
+            // directions up into an overlapping fractional band.
+            if (lanes >= 3 && movements[ordered[0]].ExclusiveLeft) return;
             int half = (lanes + 1) / 2;
             if (movements[ordered[0]].ShareFractional && lanes % 2 == 1 &&
                 movements[ordered[0]].TargetLanes >= half && movements[ordered[1]].TargetLanes >= half)

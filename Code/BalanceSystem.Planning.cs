@@ -171,11 +171,14 @@ public partial class BalanceSystem
             float2 incoming = float2.zero, outgoing = float2.zero;
             foreach (var lane in from) incoming += lane.Direction;
             foreach (var lane in to) outgoing += lane.Direction;
-            motorSpecs.Add(new PublicRoadMovement(edges.IndexOf(key.Item1), edges.IndexOf(key.Item2),
-                JunctionPlan.TurnAngle(incoming.x, incoming.y, outgoing.x, outgoing.y),
+            double angle = JunctionPlan.TurnAngle(incoming.x, incoming.y, outgoing.x, outgoing.y);
+            bool sourceTwoWay = from.Any(x => x.Kind == LaneKind.General) &&
+                motorTargets.TryGetValue(key.Item1, out var opposite) && opposite.Any(x => x.Kind == LaneKind.General);
+            bool targetTwoWay = to.Any(x => x.Kind == LaneKind.General) &&
+                motorSources.TryGetValue(key.Item2, out var reverse) && reverse.Any(x => x.Kind == LaneKind.General);
+            motorSpecs.Add(new PublicRoadMovement(edges.IndexOf(key.Item1), edges.IndexOf(key.Item2), angle,
                 from.Select(x => x.Kind).ToArray(), to.Select(x => x.Kind).ToArray(),
-                from.Count == 3 || (from.Any(x => x.Kind == LaneKind.General) &&
-                motorTargets.TryGetValue(key.Item1, out var opposite) && opposite.Any(x => x.Kind == LaneKind.General))));
+                from.Count == 3 || sourceTwoWay, LaneRolePolicy.ExclusiveLeftTurn(from.Count, sourceTwoWay, targetTwoWay, angle)));
         }
         var motorPlan = PublicRoadPlan.Build(motorSpecs);
         foreach (var pair in motorPlan)
