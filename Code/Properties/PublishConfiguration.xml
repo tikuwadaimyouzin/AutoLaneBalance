@@ -1,18 +1,18 @@
 <Publish>
   <ModId Value="170969" />
   <DisplayName Value="Auto lane balance [ALPHA]" />
-  <ShortDescription Value="ALPHA: Automatic lane balancing at intersections. Requires Traffic 0.2.14." />
+  <ShortDescription Value="ALPHA: Fix uneven vanilla lane connections at intersections. Requires Traffic." />
   <LongDescription># Auto lane balance [ALPHA]
 
-Automatically distribute lane connections at intersections instead of connecting several traffic streams to the same destination lane. AutoLaneBalance uses [Traffic](https://mods.paradoxplaza.com/mods/80095/Windows) to create the connections, while keeping existing manual settings protected.
+Vanilla intersection lane connections can be badly distributed: several incoming lanes may converge on a single outgoing lane while other lanes remain unreachable, and turn assignments can be uneven.
+
+AutoLaneBalance improves these vanilla connections automatically, spreading connections across the available lanes and balancing straight and turning movements. It uses [Traffic](https://mods.paradoxplaza.com/mods/80095/Windows) so you do not have to reconnect each intersection by hand. Existing manual settings are protected.
 
 **ALPHA release:** supported road combinations and allocation rules are still being refined. Please report incorrect connections with a screenshot and logs. Japanese instructions are included below.
 
 ## Requirements
 
-- Cities: Skylines II **1.7.x**.
-- **Traffic 0.2.14**, subscribed and enabled in the same playset.
-- Other Traffic versions are not supported by this release; automatic changes are disabled when the required version is missing.
+- **[Traffic](https://mods.paradoxplaza.com/mods/80095/Windows)**, subscribed and enabled in the same playset as AutoLaneBalance.
 
 ## Features
 
@@ -28,7 +28,7 @@ Automatically distribute lane connections at intersections instead of connecting
 ## Getting started
 
 1. Subscribe to Traffic and Auto lane balance, and enable both in your playset.
-2. Restart the game and load a city. Automatic balancing is **enabled by default**.
+2. Restart the game and load a city.
 3. Build or modify a supported intersection. Connections are updated after the road is committed.
 4. Use Traffic's Lane Connector Tool to inspect the resulting connections or make your own adjustments.
 
@@ -84,12 +84,16 @@ In the Cities: Skylines II local user data folder, include these logs:
 
 ## 日本語
 
-**アルファ版です。** 一部の車線へ接続が集中する交差点を、Trafficの車線接続機能を使って自動配分するModです。配分ルールや対応する道路の組み合わせは引き続き調整しています。
+バニラの交差点では、複数の流入車線が1本の流出車線に集中する一方で、接続されない車線が残ったり、直進・右左折への車線の割り当てが偏ったりすることがあります。
+
+**AutoLaneBalanceは、このバニラの不自然な車線分配を自動で改善するModです。** 接続先の車線を広く使えるように分散し、直進・右左折への割り当てを調整します。[Traffic](https://mods.paradoxplaza.com/mods/80095/Windows)で交差点を1つずつ手動でつなぎ直す手間を減らし、既存の手動設定は保護します。
+
+**アルファ版です。** 配分ルールや対応する道路の組み合わせは引き続き調整しています。
 
 ### 必要環境と使い方
 
-- Cities: Skylines II **1.7系**、**Traffic 0.2.14**が必要です。同じプレイセットで両方を有効にし、ゲームを再起動してください。対応外のTrafficでは自動処理を開始しません。
-- **デフォルトで有効**です。都市ロード後に既存の対象交差点を確認し、新設・改築・分割・削除・再接続時にも確定後の道路を配分します。
+- **[Traffic](https://mods.paradoxplaza.com/mods/80095/Windows)**が必要です。同じプレイセットでTrafficとAutoLaneBalanceを有効にし、ゲームを再起動してください。
+- 都市ロード後に既存の対象交差点を確認し、新設・改築・分割・削除・再接続時にも確定後の道路を配分します。
 - ゲームのオプションにある **AutoLaneBalance** で、有効化・既存交差点の再走査・詳細ログを切り替えられます。
 - Trafficの車線接続ツールで結果を確認し、必要に応じて手動調整できます。
 
