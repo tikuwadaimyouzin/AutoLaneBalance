@@ -1,0 +1,11 @@
+{
+  "settings.title": "AutoLaneBalance",
+  "settings.tab": "設定",
+  "settings.group": "車道連接",
+  "enabled.label": "啟用自動車道分配",
+  "enabled.description": "自動分配單行道、雙向道路及混合路口的車道連接。保留手動設定的連接。",
+  "detailedLogging.label": "詳細記錄",
+  "detailedLogging.description": "記錄各方向的車道分配與所選道路的資訊，以便排查問題。",
+  "scanExisting.label": "重新掃描現有路口",
+  "scanExisting.description": "需要先啟用自動分配。結果會寫入 Logs/AutoLaneBalance.log。"
+}

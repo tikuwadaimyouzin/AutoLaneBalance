@@ -1,0 +1,11 @@
+{
+  "settings.title": "AutoLaneBalance",
+  "settings.tab": "Configurações",
+  "settings.group": "Conexões entre faixas",
+  "enabled.label": "Ativar distribuição automática de faixas",
+  "enabled.description": "Distribui automaticamente as faixas em cruzamentos de vias de mão única, mão dupla ou mistas. As conexões configuradas manualmente são preservadas.",
+  "detailedLogging.label": "Registro detalhado",
+  "detailedLogging.description": "Registra a distribuição de faixas por direção e as vias selecionadas para diagnosticar problemas.",
+  "scanExisting.label": "Analisar novamente os cruzamentos existentes",
+  "scanExisting.description": "A distribuição automática deve estar ativada. Os resultados são gravados em Logs/AutoLaneBalance.log."
+}

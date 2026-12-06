@@ -1,0 +1,11 @@
+{
+  "settings.title": "AutoLaneBalance",
+  "settings.tab": "Impostazioni",
+  "settings.group": "Collegamenti tra corsie",
+  "enabled.label": "Abilita la distribuzione automatica delle corsie",
+  "enabled.description": "Distribuisce automaticamente le corsie negli incroci con strade a senso unico, a doppio senso o miste. I collegamenti configurati manualmente vengono mantenuti.",
+  "detailedLogging.label": "Registro dettagliato",
+  "detailedLogging.description": "Registra la distribuzione delle corsie per direzione e le strade selezionate per la diagnosi dei problemi.",
+  "scanExisting.label": "Analizza di nuovo gli incroci esistenti",
+  "scanExisting.description": "La distribuzione automatica deve essere abilitata. I risultati vengono salvati in Logs/AutoLaneBalance.log."
+}

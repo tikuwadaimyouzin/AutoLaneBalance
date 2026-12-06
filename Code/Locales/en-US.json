@@ -1,0 +1,11 @@
+{
+  "settings.title": "AutoLaneBalance",
+  "settings.tab": "Settings",
+  "settings.group": "Lane connections",
+  "enabled.label": "Enable automatic lane balancing",
+  "enabled.description": "Automatically balance one-way, two-way and mixed intersections. Existing manual connections are protected.",
+  "detailedLogging.label": "Detailed logging",
+  "detailedLogging.description": "Record per-direction lane allocations and selected roads for troubleshooting.",
+  "scanExisting.label": "Rescan existing intersections",
+  "scanExisting.description": "Requires automatic balancing to be enabled. Results are written to Logs/AutoLaneBalance.log."
+}

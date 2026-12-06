@@ -1,0 +1,11 @@
+{
+  "settings.title": "AutoLaneBalance",
+  "settings.tab": "設定",
+  "settings.group": "交差点の車線接続",
+  "enabled.label": "自動車線配分を有効化",
+  "enabled.description": "一方通行・双方向道路とその混在交差点の車線を自動配分します。既存の手動接続は保護します。",
+  "detailedLogging.label": "詳細ログ",
+  "detailedLogging.description": "問題調査用に方向別の車線配分や選択した道路の情報を記録します。",
+  "scanExisting.label": "既存交差点を再走査",
+  "scanExisting.description": "自動配分が有効な場合のみ実行できます。結果は Logs/AutoLaneBalance.log に記録します。"
+}

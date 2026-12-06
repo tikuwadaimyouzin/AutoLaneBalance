@@ -1,0 +1,11 @@
+{
+  "settings.title": "AutoLaneBalance",
+  "settings.tab": "Einstellungen",
+  "settings.group": "Fahrstreifenverbindungen",
+  "enabled.label": "Automatische Fahrstreifenverteilung aktivieren",
+  "enabled.description": "Verteilt Fahrstreifen an Kreuzungen mit Einbahnstraßen, Straßen mit Gegenverkehr und gemischten Straßen automatisch. Manuell festgelegte Verbindungen bleiben erhalten.",
+  "detailedLogging.label": "Detaillierte Protokollierung",
+  "detailedLogging.description": "Protokolliert die Fahrstreifenverteilung je Fahrtrichtung und ausgewählte Straßen zur Fehleranalyse.",
+  "scanExisting.label": "Vorhandene Kreuzungen erneut prüfen",
+  "scanExisting.description": "Die automatische Verteilung muss aktiviert sein. Ergebnisse werden in Logs/AutoLaneBalance.log gespeichert."
+}

@@ -10,6 +10,7 @@ namespace AutoLaneBalance;
 public sealed class Mod : IMod
 {
     internal static readonly ILog Log = LogManager.GetLogger("AutoLaneBalance").SetShowsErrorsInUI(false);
+    private Localization.LocalizationRegistration localization;
     internal static Options Settings;
     internal static bool ScanRequested;
     internal static bool Verbose => Settings != null && Settings.DetailedLogging;
@@ -33,8 +34,7 @@ public sealed class Mod : IMod
     {
         Settings = new Options(this);
         Settings.RegisterInOptionsUI();
-        GameManager.instance.localizationManager.AddSource("en-US", new Options.Locale(Settings));
-        GameManager.instance.localizationManager.AddSource("ja-JP", new Options.Locale(Settings));
+        localization = new Localization.LocalizationRegistration(GameManager.instance.localizationManager, Settings);
         AssetDatabase.global.LoadSettings("AutoLaneBalance", Settings, new Options(this));
         updateSystem.UpdateBefore<RoadCommitBeginSystem, Game.Tools.ToolOutputSystem>(SystemUpdatePhase.ToolUpdate);
         updateSystem.UpdateAfter<RoadCommitCaptureSystem, Game.Tools.ToolOutputBarrier>(SystemUpdatePhase.ToolUpdate);
@@ -43,5 +43,5 @@ public sealed class Mod : IMod
         updateSystem.UpdateBefore<ResetOverlayRefreshSystem, Traffic.Systems.LaneConnections.GenerateConnectorsSystem>(SystemUpdatePhase.Modification5);
         Log.Info($"Loaded AutoLaneBalance {typeof(Mod).Assembly.GetName().Version}. Enabled={Settings.Enabled}, detailedLogging={Settings.DetailedLogging}. Existing manual connections are protected.");
     }
-    public void OnDispose() { Settings?.UnregisterInOptionsUI(); Settings = null; Log.Info("Disposed; generated connections remain Traffic data."); }
+    public void OnDispose() { localization?.Dispose(); localization = null; Settings?.UnregisterInOptionsUI(); Settings = null; Log.Info("Disposed; generated connections remain Traffic data."); }
 }

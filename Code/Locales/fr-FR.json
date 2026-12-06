@@ -1,0 +1,11 @@
+{
+  "settings.title": "AutoLaneBalance",
+  "settings.tab": "Paramètres",
+  "settings.group": "Connexions des voies",
+  "enabled.label": "Activer la répartition automatique des voies",
+  "enabled.description": "Répartit automatiquement les voies des intersections à sens unique, à double sens ou mixtes. Les connexions configurées manuellement sont préservées.",
+  "detailedLogging.label": "Journalisation détaillée",
+  "detailedLogging.description": "Enregistre la répartition des voies par direction et les routes sélectionnées pour faciliter le diagnostic.",
+  "scanExisting.label": "Réexaminer les intersections existantes",
+  "scanExisting.description": "La répartition automatique doit être activée. Les résultats sont enregistrés dans Logs/AutoLaneBalance.log."
+}

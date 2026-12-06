@@ -1,0 +1,11 @@
+{
+  "settings.title": "AutoLaneBalance",
+  "settings.tab": "Ajustes",
+  "settings.group": "Conexiones entre carriles",
+  "enabled.label": "Activar la distribución automática de carriles",
+  "enabled.description": "Distribuye automáticamente los carriles en cruces de vías de sentido único, de doble sentido o combinadas. Se conservan las conexiones configuradas manualmente.",
+  "detailedLogging.label": "Registro detallado",
+  "detailedLogging.description": "Registra la distribución de carriles por dirección y las vías seleccionadas para diagnosticar problemas.",
+  "scanExisting.label": "Volver a analizar los cruces existentes",
+  "scanExisting.description": "La distribución automática debe estar activada. Los resultados se guardan en Logs/AutoLaneBalance.log."
+}

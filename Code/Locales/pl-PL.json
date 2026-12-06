@@ -1,0 +1,11 @@
+{
+  "settings.title": "AutoLaneBalance",
+  "settings.tab": "Ustawienia",
+  "settings.group": "Połączenia pasów",
+  "enabled.label": "Włącz automatyczny przydział pasów",
+  "enabled.description": "Automatycznie rozdziela pasy na skrzyżowaniach dróg jednokierunkowych, dwukierunkowych i mieszanych. Ręcznie ustawione połączenia są zachowywane.",
+  "detailedLogging.label": "Szczegółowy dziennik",
+  "detailedLogging.description": "Zapisuje przydział pasów dla poszczególnych kierunków oraz wybrane drogi na potrzeby diagnostyki.",
+  "scanExisting.label": "Ponownie sprawdź istniejące skrzyżowania",
+  "scanExisting.description": "Automatyczny przydział musi być włączony. Wyniki są zapisywane w Logs/AutoLaneBalance.log."
+}
