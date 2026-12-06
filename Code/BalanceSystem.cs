@@ -22,7 +22,7 @@ namespace AutoLaneBalance;
 
 public partial class BalanceSystem : GameSystemBase
 {
-    private const int AlgorithmVersion = 11;
+    private const int AlgorithmVersion = 12;
     private EntityQuery allNodes;
     private Entity lastTrafficSelection;
     private EntityQuery actionOverlay;
@@ -441,7 +441,9 @@ public partial class BalanceSystem : GameSystemBase
             foreach (var lane in to) outgoing += lane.Direction;
             motorSpecs.Add(new PublicRoadMovement(edges.IndexOf(key.Item1), edges.IndexOf(key.Item2),
                 JunctionPlan.TurnAngle(incoming.x, incoming.y, outgoing.x, outgoing.y),
-                from.Select(x => x.Kind).ToArray(), to.Select(x => x.Kind).ToArray()));
+                from.Select(x => x.Kind).ToArray(), to.Select(x => x.Kind).ToArray(),
+                from.Any(x => x.Kind == LaneKind.General) &&
+                motorTargets.TryGetValue(key.Item1, out var opposite) && opposite.Any(x => x.Kind == LaneKind.General)));
         }
         foreach (var pair in PublicRoadPlan.Build(motorSpecs))
         {

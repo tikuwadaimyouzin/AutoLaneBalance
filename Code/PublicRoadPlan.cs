@@ -11,9 +11,10 @@ public sealed class PublicRoadMovement
 {
     public readonly int Source, Target;
     public readonly double Angle;
+    public readonly bool SourceTwoWay;
     public readonly LaneKind[] Sources, Targets;
-    public PublicRoadMovement(int source, int target, double angle, LaneKind[] sources, LaneKind[] targets)
-    { Source = source; Target = target; Angle = angle; Sources = sources; Targets = targets; }
+    public PublicRoadMovement(int source, int target, double angle, LaneKind[] sources, LaneKind[] targets, bool sourceTwoWay = false)
+    { Source = source; Target = target; Angle = angle; Sources = sources; Targets = targets; SourceTwoWay = sourceTwoWay; }
 }
 
 public static class PublicRoadPlan
@@ -31,7 +32,7 @@ public static class PublicRoadPlan
         // Bus designation must never move the straight/turn bands or remove a
         // normal connection to any destination lane.
         var specs = movements.Select(m => new MovementSpec(m.Source, m.Target,
-            m.Sources.Length, m.Targets.Length, m.Angle)).ToArray();
+            m.Sources.Length, m.Targets.Length, m.Angle, m.SourceTwoWay)).ToArray();
         var result = JunctionPlan.Build(specs);
         var indices = new Dictionary<(int, int, int), int>();
         for (int i = 0; i < result.Count; i++)

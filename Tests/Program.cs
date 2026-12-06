@@ -113,8 +113,8 @@ var sevenSpecs = Cross(7, 7, 7, 7);
 var seven = JunctionPlan.Build(sevenSpecs);
 Check(seven.Count == 28 && seven.All(p => !p.Unsafe), "seven-lane cross fans out from directional source bands into every destination lane");
 Check(seven.Where(p => p.Movement == 0).Select(p => p.Source).Distinct().SequenceEqual(new[] { 3, 4, 5, 6 }), "straight gets four lanes and right-side source band");
-Check(seven.Where(p => p.Movement == 1).Select(p => p.Source).Distinct().SequenceEqual(new[] { 0, 1, 2, 3 }), "left turn has four lanes including shared middle lane");
-Check(seven.Where(p => p.Movement == 2).Select(p => p.Source).Distinct().SequenceEqual(new[] { 3, 4, 5, 6 }), "right turn has four lanes including shared middle lane");
+Check(seven.Where(p => p.Movement == 1).Select(p => p.Source).Distinct().SequenceEqual(new[] { 0, 1, 2 }), "one-way left turn restored to its original three lanes");
+Check(seven.Where(p => p.Movement == 2).Select(p => p.Source).Distinct().SequenceEqual(new[] { 4, 5, 6 }), "one-way right turn restored to its original three lanes");
 
 var straightSeven = seven.Where(p => p.Movement == 0).ToArray();
 Check(straightSeven.Select(p => p.Target).Distinct().Count() == 7, "reported missing left three destination lanes now reachable");
@@ -189,7 +189,7 @@ for (int quarter = 0; quarter < 4; quarter++)
     Check(Math.Abs(JunctionPlan.TurnAngle(x, z, -z, x) - Math.PI / 2) < 1e-12, "rotated left classified");
     Check(Math.Abs(JunctionPlan.TurnAngle(x, z, z, -x) + Math.PI / 2) < 1e-12, "rotated right classified");
 }
-Console.WriteLine($"PASS {junctionCases} four-road layouts, 7-lane shared 4/4 split, 7/6 layout, three-way/narrow roads, merges and rotated geometry.");
+Console.WriteLine($"PASS {junctionCases} four-road layouts, one-way 7-lane 4/3 split, 7/6 layout, three-way/narrow roads, merges and rotated geometry.");
 
 int stockCases = 0;
 for (int a = 1; a <= 7; a++)
@@ -258,7 +258,7 @@ MovementSpec[] MixedCross(int[] incoming, int[] outgoing, int absent = -1)
         if (source == target || source == absent || target == absent || incoming[source] == 0 || outgoing[target] == 0) continue;
         var a = inward[source]; var b = outward[target];
         result.Add(new MovementSpec(source,target,incoming[source],outgoing[target],
-            JunctionPlan.TurnAngle(a.X,a.Z,b.X,b.Z)));
+            JunctionPlan.TurnAngle(a.X,a.Z,b.X,b.Z), outgoing[source] > 0));
     }
     return result.ToArray();
 }
@@ -286,7 +286,7 @@ for (int absent = -1; absent < 4; absent++)
         // Exercise the production motor-road planner too, not just its helper.
         var publicSpecs = specs.Select(m => new PublicRoadMovement(m.Source,m.Target,m.Angle,
             Enumerable.Repeat(LaneKind.General,m.SourceLanes).ToArray(),
-            Enumerable.Repeat(LaneKind.General,m.TargetLanes).ToArray())).ToArray();
+            Enumerable.Repeat(LaneKind.General,m.TargetLanes).ToArray(), m.SourceTwoWay)).ToArray();
         var actual = PublicRoadPlan.Build(publicSpecs);
         var expected = JunctionPlan.Build(specs);
         Check(actual.Select(p => (p.Movement,p.Source,p.Target,p.Unsafe)).ToHashSet().SetEquals(
@@ -324,7 +324,7 @@ for (int straightWidth = 1; straightWidth <= 7; straightWidth++)
 for (int turnWidth = 1; turnWidth <= 7; turnWidth++)
 foreach (double angle in new[] { -Math.PI/2, Math.PI/2 })
 {
-    var specs = new[] { new MovementSpec(0,1,lanes,straightWidth,0), new MovementSpec(0,2,lanes,turnWidth,angle) };
+    var specs = new[] { new MovementSpec(0,1,lanes,straightWidth,0,true), new MovementSpec(0,2,lanes,turnWidth,angle,true) };
     ValidateJunction(specs);
     var plan = JunctionPlan.Build(specs);
     if (lanes == 3 && straightWidth >= 2 && turnWidth >= 2)
@@ -344,6 +344,35 @@ foreach (double angle in new[] { -Math.PI/2, Math.PI/2 })
     fractionalLayouts++;
 }
 Console.WriteLine($"PASS {fractionalLayouts} two-direction fractional layouts: shared middle lane, left/right mirrors, receiving caps and balanced insufficient capacity.");
+
+// Scope regression: in the SAME junction, the seven-lane one-way source
+// stays 4/3 while the three-lane two-way source gets S / S+turn / turn.
+var scopedSpecs = new[] {
+    new PublicRoadMovement(0,2,0,Enumerable.Repeat(LaneKind.General,7).ToArray(),Enumerable.Repeat(LaneKind.General,3).ToArray(),false),
+    new PublicRoadMovement(0,3,Math.PI/2,Enumerable.Repeat(LaneKind.General,7).ToArray(),Enumerable.Repeat(LaneKind.General,6).ToArray(),false),
+    new PublicRoadMovement(1,2,-Math.PI/2,Enumerable.Repeat(LaneKind.General,3).ToArray(),Enumerable.Repeat(LaneKind.General,3).ToArray(),true),
+    new PublicRoadMovement(1,3,0,Enumerable.Repeat(LaneKind.General,3).ToArray(),Enumerable.Repeat(LaneKind.General,6).ToArray(),true)
+};
+// Capacity limits matter: source 0's straight target is 3 lanes, so 3/4,
+// exactly the pre-fractional capacity-aware allocation, with no shared lane.
+var scopedPlan = PublicRoadPlan.Build(scopedSpecs);
+var oneWaySource = scopedPlan.Where(p => p.Movement < 2).ToArray();
+Check(DirectionSources(scopedPlan,0) == 3 && DirectionSources(scopedPlan,1) == 4,
+    "one-way source retains pre-fractional capacity-aware counts");
+Check(oneWaySource.GroupBy(p => p.Source).All(g => g.Select(p => p.Movement).Distinct().Count() == 1),
+    "two-way fractional flag must not spread to the adjacent seven-lane one-way source");
+var twoWayRoles = Enumerable.Range(0,3).Select(lane => scopedPlan.Where(p => p.Source == lane && p.Movement >= 2)
+    .Select(p => p.Movement == 3 ? 1 : 2).Distinct().Aggregate(0,(a,b) => a | b)).ToArray();
+Check(twoWayRoles.SequenceEqual(new[]{1,3,2}), "only two-way approach gets straight / straight+right / right");
+foreach (int lanes in new[]{3,5,7})
+{
+    var oneWay = JunctionPlan.Build(new[] { new MovementSpec(0,1,lanes,7,0,false), new MovementSpec(0,2,lanes,7,-Math.PI/2,false) });
+    Check(DirectionSources(oneWay,0) == (lanes+1)/2 && DirectionSources(oneWay,1) == lanes/2,
+        "one-way 3/5/7 lane two-direction counts unchanged from 0.4.2");
+    Check(oneWay.GroupBy(p => p.Source).All(g => g.Select(p => p.Movement).Distinct().Count() == 1),
+        "no new fractional sharing for any one-way source");
+}
+Console.WriteLine("PASS scope isolation: adjacent one-way source unchanged, only ordinary two-way source shares fractional lane; bus/cycle presets default to no new fractional sharing.");
 
 var road = Game.Pathfind.PathMethod.Road;
 var bike = Game.Pathfind.PathMethod.Bicycle;
@@ -518,7 +547,7 @@ Console.WriteLine($"PASS {publicLayouts} bus overlays: ordinary full-width graph
 
 // Reference image: a general turn lane must reach the far-right bus destination
 // without crossing into the approach bus lane. Its direction comes from the
-// ordinary 7-lane plan (four turning and four straight, middle shared).
+// ordinary one-way 7-lane plan (three turning, four straight).
 var busApproach = new[] { LaneKind.General, LaneKind.General, LaneKind.General,
     LaneKind.General, LaneKind.General, LaneKind.General, LaneKind.Bus };
 var busTurnSpecs = new[] {
@@ -526,11 +555,11 @@ var busTurnSpecs = new[] {
     new PublicRoadMovement(0,2,Math.PI/2,busApproach,busApproach)
 };
 var busTurnPlan = PublicRoadPlan.Build(busTurnSpecs);
-Check(busTurnPlan.Any(p => p.Movement == 1 && p.Source == 3 && p.Target == 6 && !p.Unsafe),
+Check(busTurnPlan.Any(p => p.Movement == 1 && p.Source == 2 && p.Target == 6 && !p.Unsafe),
     "ordinary left-turn lane reaches far-right bus destination");
 Check(busTurnPlan.Any(p => p.Movement == 1 && p.Source == 2 && p.Target == 5),
     "ordinary general destination link remains");
-Check(!busTurnPlan.Any(p => p.Movement == 1 && p.Source >= 4 && p.Source < 6),
+Check(!busTurnPlan.Any(p => p.Movement == 1 && p.Source >= 3 && p.Source < 6),
     "straight-assigned general sources are never borrowed for a bus entry turn");
 Check(busTurnPlan.Any(p => p.Movement == 0 && p.Source == 6 && p.Target == 6) &&
       busTurnPlan.Any(p => p.Movement == 1 && p.Source == 6 && p.Target == 6),
