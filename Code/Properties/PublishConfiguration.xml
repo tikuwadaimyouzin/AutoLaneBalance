@@ -3,11 +3,11 @@
   <DisplayName Value="Auto lane balance" />
   <ShortDescription Value="Automatic lane distribution for one-way and two-way intersections. Requires Traffic (80095)." />
   <LongDescription>Balance ordinary 3- and 4-arm intersections with one-way, two-way or mixed roads. Includes bus-lane connections and preserves tram paths. Requires Traffic 0.2.14 (80095). Existing manual connections are protected. Disable automatic balancing before using Traffic reset to restore vanilla connections.</LongDescription>
-  <ModVersion Value="0.5.2" />
+  <ModVersion Value="0.5.3" />
   <GameVersion Value="1.7.*" />
   <Thumbnail Value="Properties/Thumbnail.png" />
   <Tag Value="Code Mod" />
   <Dependency Id="80095" DisplayName="Traffic" Version="0.2.14" />
   <ExternalLink Type="github" Url="https://github.com/tikuwadaimyouzin/AutoLaneBalance" />
-  <ChangeLog>Fix automatic lane balancing after road splitting and replacement, including 7-lane one-way roads crossing 8-lane two-way roads. Capture affected junctions through original road endpoints and retain automatic-source provenance when Traffic commits temporary connections. Manual and unknown connection settings remain protected.</ChangeLog>
+  <ChangeLog>Reduce through connections on shared turn/through lanes to one whenever through-only lanes can serve the remaining destinations. Redistribute those destinations evenly among through-only lanes while keeping directional lane roles, turn mappings and full destination coverage. Untouched automatic presets are upgraded; manual settings remain protected.</ChangeLog>
 </Publish>
