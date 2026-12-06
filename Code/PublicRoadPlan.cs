@@ -27,49 +27,43 @@ public static class PublicRoadPlan
             if (m.Sources == null || m.Targets == null || m.Sources.Length == 0 || m.Targets.Length == 0 ||
                 m.Sources.Any(k => !IsMotorRoad(k)) || m.Targets.Any(k => !IsMotorRoad(k)))
                 throw new ArgumentException("Invalid motor-road endpoints.", nameof(movements));
-        var result = new List<LaneAssignment>();
-        foreach (LaneKind kind in new[] { LaneKind.General, LaneKind.Bus })
+        // First use exactly the ordinary full-width plan, ignoring bus flags.
+        // Bus designation must never move the straight/turn bands or remove a
+        // normal connection to any destination lane.
+        var specs = movements.Select(m => new MovementSpec(m.Source, m.Target,
+            m.Sources.Length, m.Targets.Length, m.Angle)).ToArray();
+        var result = JunctionPlan.Build(specs);
+        var indices = new Dictionary<(int, int, int), int>();
+        for (int i = 0; i < result.Count; i++)
         {
-            var specs = new List<MovementSpec>();
-            var maps = new List<(int Movement, int[] Sources, int[] Targets)>();
-            for (int i = 0; i < movements.Count; i++)
-            {
-                var m = movements[i];
-                int[] from = Indices(m.Sources, kind);
-                int[] to = Indices(m.Targets, kind);
-                // Bus lane ends: buses use the outgoing general road lanes.
-                // General-only approach to bus-only road: permit entry using
-                // the destination's native PublicOnly restriction.
-                if (to.Length == 0) to = Indices(m.Targets, kind == LaneKind.Bus ? LaneKind.General : LaneKind.Bus);
-                if (from.Length == 0 || to.Length == 0) continue;
-                specs.Add(new MovementSpec(m.Source, m.Target, from.Length, to.Length, m.Angle));
-                maps.Add((i, from, to));
-            }
-            foreach (var pair in JunctionPlan.Build(specs))
-            {
-                var map = maps[pair.Movement];
-                result.Add(new LaneAssignment(map.Movement, map.Sources[pair.Source], map.Targets[pair.Target], pair.Unsafe));
-            }
+            var p = result[i];
+            indices.Add((p.Movement, p.Source, p.Target), i);
         }
-        // Bus lane starts: use the GENERAL lanes already assigned to this
-        // direction. Do not retain vanilla's arbitrary unsafe transition paths.
+
+        // Then add bus paths. Nothing is removed from the ordinary plan.
         for (int i = 0; i < movements.Count; i++)
         {
             var m = movements[i];
-            if (m.Sources.Any(k => k == LaneKind.Bus) || !m.Targets.Any(k => k == LaneKind.General)) continue;
-            int[] busTargets = Indices(m.Targets, LaneKind.Bus);
-            if (busTargets.Length == 0) continue;
-            int[] assigned = result.Where(p => p.Movement == i && m.Sources[p.Source] == LaneKind.General)
-                .Select(p => p.Source).Distinct().OrderBy(x => x).ToArray();
-            if (assigned.Length == 0) continue;
-            // Use the side of the directional band nearest the bus lane, rather
-            // than sending every general source into a single bus destination.
-            int count = Math.Min(assigned.Length, busTargets.Length);
-            bool left = busTargets.Average() < (m.Targets.Length - 1) * 0.5;
-            int start = left ? 0 : assigned.Length - count;
+            int[] from = Indices(m.Sources, LaneKind.Bus);
+            if (from.Length == 0) continue;
+            int[] to = Indices(m.Targets, LaneKind.Bus);
+            if (to.Length == 0) to = Indices(m.Targets, LaneKind.General);
             var occupied = new HashSet<int>();
-            foreach (var pair in LanePlan.Build(count, busTargets.Length))
-                result.Add(new LaneAssignment(i, assigned[start + pair.Source], busTargets[pair.Target], !occupied.Add(pair.Target)));
+            foreach (var pair in LanePlan.Build(from.Length, to.Length))
+            {
+                var path = new LaneAssignment(i, from[pair.Source], to[pair.Target], !occupied.Add(pair.Target));
+                var key = (i, path.Source, path.Target);
+                if (indices.TryGetValue(key, out int existing))
+                {
+                    // Keep a primary connection primary when the plans overlap.
+                    if (result[existing].Unsafe && !path.Unsafe) result[existing] = path;
+                }
+                else
+                {
+                    indices.Add(key, result.Count);
+                    result.Add(path);
+                }
+            }
         }
         return result;
     }

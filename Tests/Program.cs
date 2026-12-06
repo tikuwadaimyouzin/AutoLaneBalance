@@ -263,12 +263,20 @@ foreach (bool reverseTrackSide in new[] { false, true })
         Add(key, originalMethods & ~redistributed);
         fixedTracks.Add(key);
     }
-    foreach (var pair in expected)
+    var roadPlan = kind == LaneKind.Bicycle ? expected : PublicRoadPlan.Build(specs.Select(m =>
+        new PublicRoadMovement(m.Source, m.Target, m.Angle,
+            Enumerable.Range(0,m.SourceLanes).Select(i => MixedLanePolicy.Classify(roadFlags |
+                (i == (reverseTrackSide ? m.SourceLanes-1 : 0) ? LaneFlags.Track : (LaneFlags)0))).ToArray(),
+            Enumerable.Range(0,m.TargetLanes).Select(i => MixedLanePolicy.Classify(roadFlags |
+                (i == (reverseTrackSide ? m.TargetLanes-1 : 0) ? LaneFlags.Track : (LaneFlags)0))).ToArray())).ToArray());
+    Check(expected.Select(p => (p.Movement,p.Source,p.Target)).ToHashSet().IsSubsetOf(
+        roadPlan.Select(p => (p.Movement,p.Source,p.Target)).ToHashSet()), "track flags do not remove any ordinary road path");
+    foreach (var pair in roadPlan)
     {
         var movement = specs[pair.Movement];
         Add((movement.Source,pair.Source,movement.Target,pair.Target), mode);
     }
-    var expectedRoads = expected.Select(pair => (specs[pair.Movement].Source,pair.Source,specs[pair.Movement].Target,pair.Target)).ToHashSet();
+    var expectedRoads = roadPlan.Select(pair => (specs[pair.Movement].Source,pair.Source,specs[pair.Movement].Target,pair.Target)).ToHashSet();
     Check(actual.Where(kv => (kv.Value & mode) != 0).Select(kv => kv.Key).ToHashSet().SetEquals(expectedRoads),
         "all road paths match the full-width plan, without leftover vanilla road paths");
     Check(actual.Where(kv => (kv.Value & rail) != 0).Select(kv => kv.Key).ToHashSet().SetEquals(fixedTracks),
@@ -290,9 +298,8 @@ for (int d = 1; d <= 7; d++)
 }
 Console.WriteLine($"PASS {modalLayouts} mode-specific 1..7 lane crossroads; bus/bike isolation, shared-road capabilities, tram/combined tram-road preservation policy, forbidden roads.");
 
-// Mixed general/bus lanes use the SAME production planner as the game adapter.
-// Road movements are legal pairs; no assumption that vanilla gave the bus lane
-// a straight connector. Test starts/ends on each arm, and either bus-lane side.
+// Bus flags must leave the ordinary full-width graph intact. Exercise the
+// production planner, with bus designation on each arm and either road side.
 int publicLayouts = 0;
 for (int a = 1; a <= 7; a++)
 for (int b = 1; b <= 7; b++)
@@ -305,62 +312,70 @@ foreach (bool rightSide in new[] { false, true })
     LaneKind[] Kinds(int edge) => Enumerable.Range(0, widths[edge])
         .Select(i => (mask & (1 << edge)) != 0 && i == (rightSide ? widths[edge]-1 : 0) ? LaneKind.Bus : LaneKind.General).ToArray();
     var specs = cross.Select(m => new PublicRoadMovement(m.Source,m.Target,m.Angle,Kinds(m.Source),Kinds(m.Target))).ToArray();
+    var ordinary = JunctionPlan.Build(cross);
     var actual = PublicRoadPlan.Build(specs);
-    Check(actual.Select(p => (p.Movement,p.Source,p.Target)).Distinct().Count() == actual.Count, "no duplicate public road paths");
-    foreach (var pair in actual)
+    var baseKeys = ordinary.Select(p => (p.Movement,p.Source,p.Target)).ToHashSet();
+    var actualKeys = actual.Select(p => (p.Movement,p.Source,p.Target)).ToHashSet();
+    Check(actualKeys.Count == actual.Count, "ordinary and bus paths coalesce without duplicates");
+    Check(baseKeys.IsSubsetOf(actualKeys), "every ordinary full-width connection remains, regardless of bus flags");
+    foreach (var p in ordinary.Where(p => !p.Unsafe))
+        Check(actual.Any(q => q.Movement == p.Movement && q.Source == p.Source && q.Target == p.Target && !q.Unsafe),
+            "bus overlay never demotes a normal primary path to auxiliary");
+    foreach (var p in actual)
     {
-        var m = specs[pair.Movement];
-        Check(pair.Source >= 0 && pair.Source < m.Sources.Length && pair.Target >= 0 && pair.Target < m.Targets.Length,
-            "mixed public lane indices remain valid");
-        if (m.Sources[pair.Source] == LaneKind.Bus && m.Targets.Contains(LaneKind.Bus))
-            Check(m.Targets[pair.Target] == LaneKind.Bus, "continuing bus lane prefers the bus destination");
-        if (m.Sources[pair.Source] == LaneKind.General && m.Sources.Contains(LaneKind.Bus) && m.Targets.Contains(LaneKind.General))
-            Check(m.Targets[pair.Target] == LaneKind.General, "no leftover general-to-bus fallback when a bus lane continues");
+        var m = specs[p.Movement];
+        Check(p.Source >= 0 && p.Source < m.Sources.Length && p.Target >= 0 && p.Target < m.Targets.Length, "valid overlay endpoint indices");
+        if (!baseKeys.Contains((p.Movement,p.Source,p.Target)))
+            Check(m.Sources[p.Source] == LaneKind.Bus && m.Targets[p.Target] ==
+                (m.Targets.Contains(LaneKind.Bus) ? LaneKind.Bus : LaneKind.General),
+                "only necessary bus paths are added; general source assignments are untouched");
     }
     for (int i = 0; i < specs.Length; i++)
     {
         var m = specs[i];
-        var pairs = actual.Where(p => p.Movement == i).ToArray();
-        if (m.Sources.Contains(LaneKind.Bus))
-        {
-            var targets = Enumerable.Range(0,m.Targets.Length).Where(t => m.Targets[t] ==
-                (m.Targets.Contains(LaneKind.Bus) ? LaneKind.Bus : LaneKind.General)).ToHashSet();
-            var busPairs = pairs.Where(p => m.Sources[p.Source] == LaneKind.Bus).ToArray();
-            Check(busPairs.Select(p => p.Target).ToHashSet().SetEquals(targets),
-                "bus reaches EVERY permitted road direction including straight, using bus lane or general-road exit");
-            Check(busPairs.Any(p => !p.Unsafe), "bus direction has a primary connection, not only auxiliary paths");
-        }
-        if (m.Sources.Contains(LaneKind.General))
-        {
-            var targets = Enumerable.Range(0,m.Targets.Length).Where(t => m.Targets[t] ==
-                (m.Targets.Contains(LaneKind.General) ? LaneKind.General : LaneKind.Bus)).ToHashSet();
-            var generalPairs = pairs.Where(p => m.Sources[p.Source] == LaneKind.General).ToArray();
-            Check(targets.IsSubsetOf(generalPairs.Select(p => p.Target).ToHashSet()), "general-road directional coverage maintained");
-            if (!m.Sources.Contains(LaneKind.Bus))
-                Check(Enumerable.Range(0,m.Targets.Length).All(t => generalPairs.Any(p => p.Target == t)),
-                    "new bus lane remains reachable from a general-only approach");
-        }
+        if (!m.Sources.Contains(LaneKind.Bus)) continue;
+        var targets = Enumerable.Range(0,m.Targets.Length).Where(t => m.Targets[t] ==
+            (m.Targets.Contains(LaneKind.Bus) ? LaneKind.Bus : LaneKind.General)).ToHashSet();
+        var busPairs = actual.Where(p => p.Movement == i && m.Sources[p.Source] == LaneKind.Bus).ToArray();
+        Check(targets.IsSubsetOf(busPairs.Select(p => p.Target).ToHashSet()), "bus straight/turn destinations reachable in every legal direction");
+        Check(busPairs.Any(p => !p.Unsafe), "bus direction has a primary connection");
     }
-    if (mask == 0)
-    {
-        var plain = JunctionPlan.Build(cross).Select(p => (p.Movement,p.Source,p.Target,p.Unsafe)).ToHashSet();
-        Check(plain.SetEquals(actual.Select(p => (p.Movement,p.Source,p.Target,p.Unsafe))), "ordinary road plan unchanged");
-    }
+    if (mask == 0) Check(actualKeys.SetEquals(baseKeys), "no bus flags gives precisely the ordinary graph");
     if (a == 6 && b == 6 && mask == 15)
-        Check(actual.All(p => !p.Unsafe), "reported 6-lane bus crossroad does not retain vanilla auxiliary merges");
+        Check(actual.All(p => !p.Unsafe), "equal-width bus crossroad does not resurrect old auxiliary paths");
     publicLayouts++;
 }
-// Multiple bus lanes and an all-bus destination, beyond the one-bus-lane matrix.
 foreach (var source in new[] { new[] { LaneKind.Bus, LaneKind.Bus, LaneKind.General, LaneKind.General },
     new[] { LaneKind.Bus, LaneKind.General, LaneKind.Bus }, new[] { LaneKind.General, LaneKind.General } })
 foreach (var target in new[] { new[] { LaneKind.General, LaneKind.Bus, LaneKind.Bus }, new[] { LaneKind.Bus, LaneKind.Bus },
     new[] { LaneKind.General, LaneKind.General, LaneKind.General } })
 {
     var plan = PublicRoadPlan.Build(new[] { new PublicRoadMovement(0,1,0,source,target) });
-    Check(Enumerable.Range(0,source.Length).All(i => plan.Any(p => p.Source == i)), "every incoming lane has a path");
-    Check(Enumerable.Range(0,target.Length).All(i => plan.Any(p => p.Target == i)), "every destination lane reachable");
+    Check(Enumerable.Range(0,source.Length).All(i => plan.Any(p => p.Source == i)), "every incoming lane has an exit");
+    Check(Enumerable.Range(0,target.Length).All(i => plan.Any(p => p.Target == i)), "all destination lanes reachable");
 }
-Console.WriteLine($"PASS {publicLayouts} mixed bus-lane layouts: 1..7 widths, start/end on each arm, left/right, bus straight/turn coverage, general-road fallback, bus entry and auxiliary merge regression; multiple bus lanes.");
+Console.WriteLine($"PASS {publicLayouts} bus overlays: ordinary full-width graph preserved, only bus paths added, start/end on each arm, left/right, straight/turns, multiple bus lanes and safe primary paths.");
+
+// Reference image: a general turn lane must reach the far-right bus destination
+// without crossing into the approach bus lane. Its direction comes from the
+// unchanged ordinary 7-lane plan (three turning, four straight).
+var busApproach = new[] { LaneKind.General, LaneKind.General, LaneKind.General,
+    LaneKind.General, LaneKind.General, LaneKind.General, LaneKind.Bus };
+var busTurnSpecs = new[] {
+    new PublicRoadMovement(0,1,0,busApproach,busApproach),
+    new PublicRoadMovement(0,2,Math.PI/2,busApproach,busApproach)
+};
+var busTurnPlan = PublicRoadPlan.Build(busTurnSpecs);
+Check(busTurnPlan.Any(p => p.Movement == 1 && p.Source == 2 && p.Target == 6 && !p.Unsafe),
+    "ordinary left-turn lane reaches far-right bus destination");
+Check(busTurnPlan.Any(p => p.Movement == 1 && p.Source == 2 && p.Target == 5),
+    "ordinary general destination link remains");
+Check(!busTurnPlan.Any(p => p.Movement == 1 && p.Source >= 3 && p.Source < 6),
+    "straight-assigned general sources are never borrowed for a bus entry turn");
+Check(busTurnPlan.Any(p => p.Movement == 0 && p.Source == 6 && p.Target == 6) &&
+      busTurnPlan.Any(p => p.Movement == 1 && p.Source == 6 && p.Target == 6),
+    "bus-specific straight/turn paths exist alongside the ordinary graph");
+Console.WriteLine("PASS reference bus turn: ordinary 7-lane bands intact, general turning source reaches bus destination, bus paths added.");
 
 var gate = new ResetRebalanceGate<int>();
 Check(!gate.Observe(1, false, true, true, 0), "selecting custom junction is not a reset");
