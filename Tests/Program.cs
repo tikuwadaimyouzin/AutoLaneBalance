@@ -64,7 +64,19 @@ void ValidateJunction(MovementSpec[] specs)
         var own = output.Where(p => specs[p.Movement].Source == group.Key).ToArray();
         Check(own.Select(p => p.Source).Distinct().Count() == lanes, "every input lane has an exit");
         if (lanes >= group.Count())
-            Check(own.GroupBy(p => p.Source).All(g => g.Select(p => p.Movement).Distinct().Count() == 1), "direction bands do not overlap when lanes suffice");
+        {
+            foreach (var lane in own.GroupBy(p => p.Source))
+            {
+                var directions = lane.Select(p => p.Movement).Distinct().ToArray();
+                if (group.Count() != 3) Check(directions.Length == 1, "two-direction source bands retain their original roles");
+                else if (directions.Length > 1)
+                {
+                    Check(directions.Length == 2, "shared lane permits straight plus one turn, never both opposing turns");
+                    double nearest = group.Min(m => Math.Abs(m.Angle));
+                    Check(directions.Any(i => Math.Abs(specs[i].Angle) == nearest), "shared direction includes straight");
+                }
+            }
+        }
     }
     foreach (var group in specs.GroupBy(s => s.Target))
     {
@@ -99,18 +111,28 @@ Console.WriteLine("7-lane straight source->target: " + string.Join(", ", straigh
 var sixSeven = JunctionPlan.Build(Cross(7, 6, 7, 6));
 Check(sixSeven.Count == 26 && sixSeven.All(p => !p.Unsafe), "seven/six symmetric cross uses primary connections");
 
-// A third direction is ordered between left and right; remainder goes straight.
-foreach (int lanes in new[] { 1, 2, 3, 4, 7, 8, 256 })
+// Explicit lane-role patterns, left to right: left=1, straight=2, right=4.
+var rolePatterns = new[] {
+    new[] {7}, new[] {3,6}, new[] {3,2,6}, new[] {3,2,2,6},
+    new[] {1,3,2,6,4}, new[] {1,3,2,2,6,4}, new[] {1,3,2,2,2,6,4}
+};
+for (int lanes = 1; lanes <= 7; lanes++)
+for (int destination = 1; destination <= 7; destination++)
 {
-    var specs = new[] { new MovementSpec(0, 1, lanes, 3, Math.PI / 2), new MovementSpec(0, 2, lanes, 3, 0), new MovementSpec(0, 3, lanes, 3, -Math.PI / 2) };
+    var specs = new[] { new MovementSpec(0,1,lanes,destination,Math.PI/2),
+        new MovementSpec(0,2,lanes,destination,0), new MovementSpec(0,3,lanes,destination,-Math.PI/2) };
     ValidateJunction(specs);
-    if (lanes >= 3)
-    {
-        var output = JunctionPlan.Build(specs);
-        int straight = output.Where(p => p.Movement == 1).Select(p => p.Source).Distinct().Count();
-        Check(straight == lanes / 3 + (lanes % 3 > 0 ? 1 : 0), "three-way remainder prioritizes straight");
-    }
+    var plan = JunctionPlan.Build(specs);
+    var roles = Enumerable.Range(0,lanes).Select(lane => plan.Where(p => p.Source == lane)
+        .Select(p => 1 << p.Movement).Distinct().Aggregate(0,(a,b) => a | b)).ToArray();
+    Check(roles.SequenceEqual(rolePatterns[lanes-1]), "exact 1..7 lane shared straight/turn patterns");
+    Check(!plan.Any(p => p.Unsafe && !plan.Any(q => q.Movement == p.Movement && q.Target == p.Target && !q.Unsafe)),
+        "each shared lane's direction retains a primary path into every destination");
 }
+foreach (int lanes in new[] {8,9,10,11,12,256})
+    ValidateJunction(new[] { new MovementSpec(0,1,lanes,7,Math.PI/2), new MovementSpec(0,2,lanes,7,0),
+        new MovementSpec(0,3,lanes,7,-Math.PI/2) });
+Console.WriteLine("PASS shared straight/turn lane patterns: all 1..7 source/destination widths, exact lane roles, full destination coverage, larger widths.");
 for (int quarter = 0; quarter < 4; quarter++)
 {
     double rotate = quarter * Math.PI / 2;
@@ -231,8 +253,8 @@ var screenshotMixedPlan = JunctionPlan.Build(screenshotMixed);
 int SourcesFor(int source, int target) => screenshotMixedPlan.Where(p =>
     screenshotMixed[p.Movement].Source == source && screenshotMixed[p.Movement].Target == target)
     .Select(p => p.Source).Distinct().Count();
-Check(SourcesFor(0,2) == 3 && SourcesFor(0,1) == 2 && SourcesFor(0,3) == 2,
-    "7-lane one-way gets three straight, two left and two right source lanes");
+Check(SourcesFor(0,2) == 5 && SourcesFor(0,1) == 2 && SourcesFor(0,3) == 2,
+    "7-lane one-way has three straight-only lanes plus two shared turn/straight lanes and two exclusive turns");
 Check(SourcesFor(1,3) == 2 && SourcesFor(3,1) == 2, "two-way road has two straight source lanes, not one");
 foreach (int source in new[] {1,3})
 {

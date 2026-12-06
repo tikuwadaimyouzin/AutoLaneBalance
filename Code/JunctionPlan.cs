@@ -82,6 +82,7 @@ public static class JunctionPlan
         {
             // Narrow roads must share a lane to preserve every allowed movement.
             for (int j = 0; j < ordered.Length; j++) bands[ordered[j]] = new Band(j * lanes / ordered.Length, 1);
+            ShareStraight(ordered, lanes, movements, bands);
             return;
         }
         int baseCount = lanes / group.Length, remainder = lanes % group.Length;
@@ -94,5 +95,33 @@ public static class JunctionPlan
             bands[i] = new Band(start, count);
             start += count;
         }
+        ShareStraight(ordered, lanes, movements, bands);
+    }
+
+    private static void ShareStraight(int[] ordered, int lanes, IReadOnlyList<MovementSpec> movements, Band[] bands)
+    {
+        if (ordered.Length != 3) return;
+        int left = ordered[0], straight = ordered[1], right = ordered[2];
+        if (movements[left].Angle <= 0 || movements[right].Angle >= 0 ||
+            Math.Abs(movements[straight].Angle) >= Math.Abs(movements[left].Angle) ||
+            Math.Abs(movements[straight].Angle) >= Math.Abs(movements[right].Angle)) return;
+
+        if (lanes <= 4)
+        {
+            // Narrow approaches keep through movement available; outer lanes
+            // also turn. One-lane approaches necessarily permit all directions.
+            bands[left] = new Band(0, 1);
+            bands[straight] = new Band(0, lanes);
+            bands[right] = new Band(lanes - 1, 1);
+            return;
+        }
+        // Preserve exclusive outer turn lanes; share each inner boundary with
+        // straight. Five lanes need two turn-capable lanes on either side too.
+        var l = bands[left]; var r = bands[right];
+        if (l.Count == 1) l = new Band(l.Start, 2);
+        if (r.Count == 1) r = new Band(r.Start - 1, 2);
+        bands[left] = l; bands[right] = r;
+        int first = l.Start + l.Count - 1;
+        bands[straight] = new Band(first, r.Start - first + 1);
     }
 }
